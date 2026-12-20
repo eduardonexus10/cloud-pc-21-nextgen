@@ -51,8 +51,7 @@ RUN curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o /t
     rm -rf /tmp/rclone* && \
     curl -fsSL https://github.com/mtkennerly/ludusavi/releases/download/v0.31.0/ludusavi-v0.31.0-linux.tar.gz -o /tmp/lud.tar.gz && \
     tar -xzf /tmp/lud.tar.gz -C /usr/local/bin ludusavi && chmod 0755 /usr/local/bin/ludusavi && rm -f /tmp/lud.tar.gz && \
-    (MH_URL=$(curl -fsSL https://api.github.com/repos/flightlessmango/MangoHud/releases/latest | python3 -c "import sys,json;d=json.load(sys.stdin);print(next(a['browser_download_url'] for a in d['assets'] if a['name'].endswith('.tar.gz')))") && \
-      curl -fsSL "$MH_URL" -o /tmp/mh.tar.gz && \
+    (curl -fsSL "https://github.com/flightlessmango/MangoHud/releases/download/v0.8.4/MangoHud-0.8.4.r0.g992103e.tar.gz" -o /tmp/mh.tar.gz && \
       mkdir -p /tmp/mh && tar -xzf /tmp/mh.tar.gz -C /tmp/mh && \
       bash "$(find /tmp/mh -name mangohud-setup.sh | head -n1)" install || true) && \
     rm -rf /tmp/mh* && \
@@ -60,8 +59,7 @@ RUN curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o /t
     rm -rf /var/lib/apt/lists/*
 
 # 4. Sunshine (Ubuntu 24.04) + setcap -r (permite LD_PRELOAD em container)
-RUN SUN_URL=$(curl -fsSL https://api.github.com/repos/LizardByte/Sunshine/releases/latest | python3 -c "import sys,json;d=json.load(sys.stdin);print(next(a['browser_download_url'] for a in d['assets'] if '24.04' in a['name'] and a['name'].endswith('amd64.deb')))") && \
-    curl -fsSL "$SUN_URL" -o /tmp/sunshine.deb && \
+RUN curl -fsSL "https://github.com/SunshineStream/Sunshine/releases/download/v2026.914.233613/sunshine_2026.914.233613-1%2Bubuntu24.04_amd64.deb" -o /tmp/sunshine.deb && \
     apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/sunshine.deb && \
     rm -f /tmp/sunshine.deb && rm -rf /var/lib/apt/lists/* && \
     (setcap -r /usr/bin/sunshine || true)
