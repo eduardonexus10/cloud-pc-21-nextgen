@@ -204,6 +204,19 @@ RUN rm -rf /opt/erpt-br /tmp/erpt-br-stage /tmp/erpt-br.tar.gz && \
     chmod 0755 "/home/user/Desktop/Dublagem PT-BR Elden Ring.desktop" && \
     chown -Rh user:root /opt/erpt-br /home/user/Desktop
 
+# 8d. Embutir Google Antigravity Linux x64 (binario publico limpo, 0% sessoes/tokens)
+RUN rm -rf /tmp/Antigravity.tar.gz /tmp/agy-stage /home/user/Applications/Antigravity-x64 && \
+    mkdir -p /tmp/agy-stage /home/user/Applications && \
+    curl -fsSL --retry 3 "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.34.0-5887025308631040/linux-x64/Antigravity.tar.gz" -o /tmp/Antigravity.tar.gz && \
+    tar -xzf /tmp/Antigravity.tar.gz -C /tmp/agy-stage && \
+    rm -f /tmp/Antigravity.tar.gz && \
+    BIN=$(find /tmp/agy-stage -maxdepth 3 -name antigravity -type f | head -n 1) && \
+    test -n "$BIN" && \
+    mv "$(dirname "$BIN")" /home/user/Applications/Antigravity-x64 && \
+    rm -rf /tmp/agy-stage && \
+    chmod 0755 /home/user/Applications/Antigravity-x64/antigravity && \
+    chown -Rh user:root /home/user/Applications
+
 # 9. Compilar shims 8BitDo userspace v2 (uinput_xtest_shim.so + virtual_gamepad_evdev.so) direto no build
 COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
 RUN gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst && \
