@@ -73,9 +73,8 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          provenance: false
           tags: ghcr.io/${{ github.repository_owner }}/cloud-pc-21-nextgen:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
           outputs: type=registry,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
 
       - name: Verificar manifesto OCI zstd
