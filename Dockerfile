@@ -12,8 +12,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\nAcquire::Retries "2";\n' > /etc/apt/apt.conf.d/99-fast-ipv4 && \
     dpkg --add-architecture i386 && \
     apt-get update && apt-get install -y --no-install-recommends \
+      -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" \
       ca-certificates curl wget git sudo unzip zstd xz-utils jq rsync sqlite3 age \
-      gcc make build-essential supervisor dbus-x11 ffmpeg dnsmasq \
+      gcc make build-essential dbus-x11 ffmpeg dnsmasq \
       xserver-xorg-core x11-xserver-utils x11-utils xdotool wmctrl xinput \
       libx11-dev libxrandr-dev libxtst-dev \
       xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter \
@@ -61,20 +62,20 @@ RUN curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o /t
 # 4. Sunshine (Ubuntu 24.04) + setcap -r (permite LD_PRELOAD em container)
 RUN SUN_URL=$(curl -fsSL https://api.github.com/repos/LizardByte/Sunshine/releases/latest | python3 -c "import sys,json;d=json.load(sys.stdin);print(next(a['browser_download_url'] for a in d['assets'] if '24.04' in a['name'] and a['name'].endswith('amd64.deb')))") && \
     curl -fsSL "$SUN_URL" -o /tmp/sunshine.deb && \
-    apt-get update && apt-get install -y --no-install-recommends /tmp/sunshine.deb && \
+    apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/sunshine.deb && \
     rm -f /tmp/sunshine.deb && rm -rf /var/lib/apt/lists/* && \
     (setcap -r /usr/bin/sunshine || true)
 
 # 5. Google Chrome, Discord e Steam base (steam_latest.deb + steam-libs:i386)
 RUN curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb && \
-    apt-get update && apt-get install -y --no-install-recommends /tmp/chrome.deb && rm -f /tmp/chrome.deb && \
+    apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/chrome.deb && rm -f /tmp/chrome.deb && \
     (curl -fsSL "https://discord.com/api/download?platform=linux&format=deb" -o /tmp/discord.deb && \
-      apt-get install -y --no-install-recommends /tmp/discord.deb && rm -f /tmp/discord.deb || true) && \
+      apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/discord.deb && rm -f /tmp/discord.deb || true) && \
     (echo steam steam/question select "I AGREE" | debconf-set-selections && \
       echo steam steam/license note '' | debconf-set-selections && \
       curl -fsSL "https://cdn.akamai.steamstatic.com/client/installer/steam.deb" -o /tmp/steam.deb && \
-      apt-get install -y --no-install-recommends /tmp/steam.deb && \
-      (apt-get install -y --no-install-recommends steam-libs:i386 || true) && \
+      apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/steam.deb && \
+      (apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" steam-libs:i386 || true) && \
       rm -f /tmp/steam.deb || true) && \
     rm -rf /var/lib/apt/lists/*
 
