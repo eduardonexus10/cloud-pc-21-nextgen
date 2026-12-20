@@ -139,6 +139,7 @@ COPY scripts/religar-sunshine.sh /home/user/religar-sunshine.sh
 COPY scripts/launch-steam-21.sh /home/user/launch-steam-21.sh
 COPY scripts/launch-steam-limpa-coop.sh /home/user/launch-steam-limpa-coop.sh
 COPY scripts/jogar-seamless.sh /home/user/jogar-seamless.sh
+COPY scripts/jogar-eldenring.sh /home/user/jogar-eldenring.sh
 COPY scripts/voltar-steam-slssteam.sh /home/user/voltar-steam-slssteam.sh
 COPY scripts/steamrt-bypass-entry /home/user/.local/share/steamrt-bypass/_v2-entry-point
 COPY supervisor/xfce-21.conf /etc/supervisor/conf.d/xfce-21.conf
@@ -169,7 +170,7 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
       /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
       /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
       /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
-      /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/voltar-steam-slssteam.sh \
+      /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/jogar-eldenring.sh /home/user/voltar-steam-slssteam.sh \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
     chown -Rh user:root /home/user
 

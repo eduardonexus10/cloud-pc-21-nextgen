@@ -1,4 +1,7 @@
 #!/bin/bash
+# Evita clique duplo abrindo duas Steams ao mesmo tempo
+exec 9>/tmp/jogar-seamless.lock
+flock -n 9 || exit 0
 
 # >>> MOONLIGHT_GAMEPAD_V2 >>>
 export SDL_JOYSTICK_DISABLE_UDEV=1
@@ -103,38 +106,62 @@ fi
 # 2. Garante pastas de cache de shaders (10 GB)
 mkdir -p /home/user/.cache/nv-shaders /home/user/.cache/dxvk /home/user/.cache/vkd3d
 
-# 3. Troca automatica para Steam limpa (sem SLSsteam.so) para Spacewar / Co-op
+# 3. Garante EXATAMENTE UMA Steam limpa (sem SLSsteam.so, sem Session Replaced) e logada
+STEAM_NEED_RESTART=0
 STEAM_IS_RUNNING=0
-STEAM_HAS_SLS=0
+STEAM_COUNT=$(pgrep -u "$(id -u)" -f '/steam\.sh([[:space:]]|$)' 2>/dev/null | wc -l)
+if [ "$STEAM_COUNT" -gt 1 ]; then
+    notify_msg "ELDEN RING Seamless Co-op" "Detectadas $STEAM_COUNT Steams simultaneas; reiniciando uma unica Steam limpa..."
+    STEAM_NEED_RESTART=1
+fi
 for sp in $(pgrep -u "$(id -u)" -x steam 2>/dev/null); do
     STEAM_IS_RUNNING=1
-    if [ -r "/proc/$sp/maps" ] && grep -q "SLSsteam.so" "/proc/$sp/maps" 2>/dev/null; then
-        STEAM_HAS_SLS=1
+    if [ -r "/proc/$sp/maps" ] && grep -q "SLSsteam\.so" "/proc/$sp/maps" 2>/dev/null; then
+        STEAM_NEED_RESTART=1
+    elif [ -r "/proc/$sp/environ" ] && tr '\0' '\n' < "/proc/$sp/environ" 2>/dev/null | grep -qiE '^LD_AUDIT=.*SLSsteam'; then
+        STEAM_NEED_RESTART=1
     fi
 done
+CONN_LOG="/home/user/.steam/debian-installation/logs/connection_log.txt"
+if [ "$STEAM_IS_RUNNING" -eq 1 ] && [ "$STEAM_NEED_RESTART" -eq 0 ] && [ -f "$CONN_LOG" ]; then
+    LAST_CONN_EVT=$(grep -E "RecvMsgClientLogOnResponse\(\) : .* 'OK'|Session Replaced|Sending SteamServersDisconnected_t" "$CONN_LOG" 2>/dev/null | tail -n 1)
+    if echo "$LAST_CONN_EVT" | grep -qE "Session Replaced|Sending SteamServersDisconnected_t"; then
+        notify_msg "ELDEN RING Seamless Co-op" "Steam desconectada ($LAST_CONN_EVT); reconectando limpa..."
+        STEAM_NEED_RESTART=1
+    fi
+fi
 
-if [ "$STEAM_HAS_SLS" -eq 1 ]; then
-    notify_msg "ELDEN RING Seamless Co-op" "Trocando para Steam limpa (Spacewar 480)..."
-    timeout 8 /home/user/.steam/debian-installation/steam.sh -shutdown >/dev/null 2>&1 || true
-    for _ in $(seq 1 10); do
+if [ "$STEAM_NEED_RESTART" -eq 1 ]; then
+    timeout 6 /home/user/.steam/debian-installation/steam.sh -shutdown >/dev/null 2>&1 || true
+    for _ in $(seq 1 8); do
         pgrep -u "$(id -u)" -x steam >/dev/null 2>&1 || break
         sleep 1
     done
     pkill -TERM -u "$(id -u)" -x steam 2>/dev/null || true
     pkill -TERM -u "$(id -u)" -x steamwebhelper 2>/dev/null || true
     pkill -TERM -u "$(id -u)" -x lumen 2>/dev/null || true
+    for spid in $(pgrep -u "$(id -u)" -f '/steam\.sh([[:space:]]|$)' 2>/dev/null); do
+        kill -TERM "$spid" 2>/dev/null || true
+    done
     sleep 2
-    rm -f /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting
+    pkill -KILL -u "$(id -u)" -x steam 2>/dev/null || true
+    rm -f /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting /home/user/.steam/debian-installation/.crash
     STEAM_IS_RUNNING=0
 fi
 
 if [ "$STEAM_IS_RUNNING" -eq 0 ]; then
+    PREV_OK=$(grep -c "RecvMsgClientLogOnResponse() : .* 'OK'" "$CONN_LOG" 2>/dev/null || true); PREV_OK=${PREV_OK:-0}
     nohup /home/user/launch-steam-limpa-coop.sh > /home/user/steam-coop.log 2>&1 </dev/null &
-    for _ in $(seq 1 30); do
-        pgrep -u "$(id -u)" -x steamwebhelper >/dev/null 2>&1 && break
+    WEB_UP=0
+    for _ in $(seq 1 45); do
+        [ "$WEB_UP" -eq 0 ] && pgrep -u "$(id -u)" -x steamwebhelper >/dev/null 2>&1 && WEB_UP=1
+        CUR_OK=$(grep -c "RecvMsgClientLogOnResponse() : .* 'OK'" "$CONN_LOG" 2>/dev/null || true); CUR_OK=${CUR_OK:-0}
+        if [ "$WEB_UP" -eq 1 ] && [ "$CUR_OK" -gt "$PREV_OK" ]; then
+            break
+        fi
         sleep 1
     done
-    sleep 3
+    sleep 2
 fi
 
 # Reduz prioridade de CPU/I/O do steamwebhelper para nao competir com o jogo

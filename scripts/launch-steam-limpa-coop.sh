@@ -23,6 +23,26 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
+# Guarda anti-duplicacao: se chamado sem argumentos e ja houver uma Steam limpa rodando, sai com 0
+if [ "$#" -eq 0 ] && pgrep -u "$(id -u)" -x steam >/dev/null 2>&1; then
+    CLEAN_RUNNING=1
+    for sp in $(pgrep -u "$(id -u)" -x steam 2>/dev/null); do
+        if [ -r "/proc/$sp/maps" ] && grep -q "SLSsteam\.so" "/proc/$sp/maps" 2>/dev/null; then
+            CLEAN_RUNNING=0
+        elif [ -r "/proc/$sp/environ" ] && tr '\0' '\n' < "/proc/$sp/environ" 2>/dev/null | grep -qiE '^LD_AUDIT=.*SLSsteam'; then
+            CLEAN_RUNNING=0
+        fi
+    done
+    if [ "$CLEAN_RUNNING" -eq 1 ]; then
+        exit 0
+    fi
+fi
+
+# Se nao houver Steam rodando, limpa travas obsoletas antes de iniciar
+if ! pgrep -u "$(id -u)" -x steam >/dev/null 2>&1; then
+    rm -f /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting /home/user/.steam/debian-installation/.crash
+fi
+
 unset LD_AUDIT SLSM_STEAM_BIN GTK_IM_MODULE QT_IM_MODULE XMODIFIERS XIM
 export DISPLAY=:21
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
