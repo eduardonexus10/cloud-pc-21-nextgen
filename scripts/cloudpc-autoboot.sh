@@ -1,0 +1,123 @@
+#!/bin/bash
+# cloudpc-autoboot.sh — Auto-boot unificado (:21 + dnsmasq + PipeWire + Audio/Mic/8BitDo + Tailscale + Sunshine)
+set -u
+
+mkdir -p /var/run /var/log/supervisor /run/user/1001/dbus /tmp/.ICE-unix /dev/input /run/tailscale /var/lib/tailscale /home/user/.config/sunshine /etc/dnsmasq.d
+chown root:root /tmp/.ICE-unix
+chmod 1777 /tmp/.ICE-unix /dev/input
+chown -R user:root /run/user/1001 /home/user/.config/sunshine 2>/dev/null || true
+
+# Remover HOME=/root se existir
+sed -i '/^HOME=\/root$/d' /etc/environment 2>/dev/null || true
+if [ -f /etc/supervisor/conf.d/dbus-session.conf ]; then
+  sed -i 's|HOME=/root|HOME=/home/user|g' /etc/supervisor/conf.d/dbus-session.conf
+fi
+
+# DNS cache local (dnsmasq) + rota lua.tools
+cat > /etc/dnsmasq.d/local-cache.conf <<'DNSCONF'
+listen-address=127.0.0.1
+bind-interfaces
+port=53
+no-resolv
+server=9.9.9.9
+server=1.1.1.1
+server=8.8.8.8
+all-servers
+cache-size=4096
+min-cache-ttl=60
+neg-ttl=30
+dns-forward-max=1024
+filter-AAAA
+user=nobody
+no-dhcp-interface=lo
+DNSCONF
+
+cat > /etc/resolv.conf <<'RESOLV'
+nameserver 127.0.0.1
+nameserver 1.1.1.1
+nameserver 8.8.8.8
+options timeout:2 attempts:2
+RESOLV
+
+[ -x /usr/local/bin/fix-luatools-hosts.sh ] && /usr/local/bin/fix-luatools-hosts.sh || true
+
+# Desativar 15 servicos ociosos do template + ollama
+for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies syncthing tensorboard tomcat tunnel_manager vgl-desktop-patcher x11vnc x-server ollama; do
+  [ -f "/etc/supervisor/conf.d/${svc}.conf" ] && sed -i 's/^autostart=.*/autostart=false/' "/etc/supervisor/conf.d/${svc}.conf"
+done
+
+if ! supervisorctl status >/dev/null 2>&1; then
+  pkill -x supervisord 2>/dev/null || true
+  sleep 1
+  /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+  sleep 2
+fi
+
+for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies syncthing tensorboard tomcat tunnel_manager vgl-desktop-patcher x11vnc x-server ollama; do
+  supervisorctl stop "$svc" >/dev/null 2>&1 || true
+done
+
+supervisorctl reread >/dev/null 2>&1 || true
+supervisorctl update >/dev/null 2>&1 || true
+for svc in cron dbus-system dbus-session dnsmasq tailscaled x-server-21 xhost-21 xfce-21 xfce-21-watchdog pipewire pipewire-pulse wireplumber; do
+  supervisorctl start "$svc" >/dev/null 2>&1 || true
+done
+
+# Aguardar Xorg :21 e PipeWire
+for _ in $(seq 1 15); do
+  DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1 && break
+  sleep 1
+done
+for _ in $(seq 1 15); do
+  runuser -u user -- env XDG_RUNTIME_DIR=/run/user/1001 PULSE_SERVER=unix:/run/user/1001/pulse/native pactl info >/dev/null 2>&1 && break
+  sleep 1
+done
+
+# Blindar Workspace unica 0 no XFCE
+DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -s 0 2>/dev/null || true
+DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -n 1 2>/dev/null || true
+DISPLAY=:21 xset s off -dpms s noblank 2>/dev/null || true
+runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 2>/dev/null || true
+runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
+
+# Audio 480/48000 + Microfone anti-eco + 8BitDo em todos os launchers
+[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh || true
+
+# Tailscale automatico via env (efemero ou reutilizavel) — chave NUNCA gravada em imagem
+if [ -n "${TAILSCALE_AUTHKEY:-}" ] && command -v tailscale >/dev/null 2>&1; then
+  for _ in $(seq 1 8); do
+    [ -S /run/tailscale/tailscaled.sock ] && break
+    sleep 1
+  done
+  tailscale --socket=/run/tailscale/tailscaled.sock up \
+    --authkey="${TAILSCALE_AUTHKEY}" \
+    --hostname="${TAILSCALE_HOSTNAME:-cloud-pc-21}" >/var/log/tailscale-up.log 2>&1 || true
+fi
+
+# Config padrao do Sunshine caso cofre pessoal ainda nao tenha sido enviado
+if [ ! -f /home/user/.config/sunshine/sunshine.conf ]; then
+  cat > /home/user/.config/sunshine/sunshine.conf <<'SCONF'
+encoder = nvenc
+capture = x11
+hevc_mode = 2
+av1_mode = 2
+nvenc_preset = 5
+nvenc_twopass = full_res
+nvenc_spatial_aq = enabled
+nvenc_latency_over_power = enabled
+nvenc_vbv_increase = 10
+nvenc_split_encode = driver_decides
+fec_percentage = 20
+ping_timeout = 60000
+system_tray = disabled
+audio_sink = sink-sunshine-stereo
+gamepad = x360
+origin_web_ui_allowed = wan
+SCONF
+  chown user:root /home/user/.config/sunshine/sunshine.conf
+fi
+
+# Subir Sunshine via setsid
+if ! pgrep -x sunshine >/dev/null 2>&1; then
+  [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
+fi

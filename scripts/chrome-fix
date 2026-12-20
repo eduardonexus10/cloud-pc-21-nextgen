@@ -1,0 +1,12 @@
+#!/bin/bash
+# chrome-fix — Wrapper Chrome na :21 com ANGLE/OpenGL e --no-zygote (economia de pids.max)
+export DISPLAY="${DISPLAY:-:21}"
+export XAUTHORITY=/dev/null
+export LANG=pt_BR.UTF-8
+unset KDE_FULL_SESSION SESSION_MANAGER
+exec /opt/google/chrome/chrome \
+  --no-sandbox --disable-dev-shm-usage --password-store=basic \
+  --use-gl=angle --use-angle=gl --ignore-gpu-blocklist \
+  --no-zygote --disable-site-isolation-trials \
+  --renderer-process-limit=6 --process-per-site --num-raster-threads=1 \
+  --disable-features=SpareRendererForSitePerProcess "$@"

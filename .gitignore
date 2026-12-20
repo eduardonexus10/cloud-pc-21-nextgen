@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.age
+*.tar.zst
+rclone.conf
+sunshine_state.json
+vast_api_key
+vault*.json
+secrets*.json
+Cookies
+Login Data
+Web Data
+Local State
+opencode.db*
+*.sl2
+*.co2
+*.log
+*.bak*
+*.orig
+id_ed25519*
+id_rsa*
+.env
+.env.*
