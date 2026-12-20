@@ -171,14 +171,38 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
       /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
       /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/voltar-steam-slssteam.sh \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
-    chown -R user:root /home/user
+    chown -Rh user:root /home/user
 
 # 8b. Pre-instalar binarios limpos de slsteam-moon + Lumen + LuaTools (0% sessoes/tokens)
 RUN su -s /bin/bash user -c 'export HOME=/home/user USER=user LOGNAME=user LANG=pt_BR.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/home/user/.local/bin"; curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash' </dev/null || true && \
     ([ -f /home/user/.local/share/SLSsteam/path/steam ] && chmod 0755 /home/user/.local/share/SLSsteam/path/steam || true) && \
-    rm -f /home/user/.local/share/Lumen/luatools/backend/data/lua_tools_auth.json && \
+    rm -f /home/user/.local/share/Lumen/luatools/backend/data/lua_tools_auth.json \
+      /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting /home/user/.steam/debian-installation/.crash && \
     rm -rf /home/user/.config/SLSsteam/config.yaml /home/user/.steam/debian-installation/config/stplug-in && \
-    chown -R user:root /home/user
+    chown -Rh user:root /home/user
+
+# 8c. Embutir ERPT-BR v0.9.7 (Dublagem PT-BR completa Elden Ring 1.17.1 - Linux x86_64)
+RUN rm -rf /opt/erpt-br /tmp/erpt-br-stage /tmp/erpt-br.tar.gz && \
+    mkdir -p /tmp/erpt-br-stage /opt/erpt-br /home/user/Desktop && \
+    curl -fsSL --retry 3 "https://github.com/lorepamplona/ERPT-BR/releases/download/v0.9.7/ERPT-BR-v0.9.7-Linux-x86_64.tar.gz" -o /tmp/erpt-br.tar.gz && \
+    tar -xzf /tmp/erpt-br.tar.gz -C /tmp/erpt-br-stage && \
+    rm -f /tmp/erpt-br.tar.gz && \
+    ENTRIES=(/tmp/erpt-br-stage/*) && \
+    if [ "${#ENTRIES[@]}" -eq 1 ] && [ -d "${ENTRIES[0]}" ]; then \
+      mv "${ENTRIES[0]}"/* /opt/erpt-br/ && \
+      (mv "${ENTRIES[0]}"/.[!.]* /opt/erpt-br/ 2>/dev/null || true); \
+    else \
+      mv /tmp/erpt-br-stage/* /opt/erpt-br/; \
+    fi && \
+    rm -rf /tmp/erpt-br-stage && \
+    test -f /opt/erpt-br/ERPT-BR.sh && test ! -L /opt/erpt-br/ERPT-BR.sh && \
+    test -f /opt/erpt-br/interno/INICIAR_LINUX.sh && \
+    chmod 0755 /opt/erpt-br/ERPT-BR.sh && \
+    printf '[Desktop Entry]\nType=Application\nName=Dublagem PT-BR Elden Ring\nComment=Instalador ERPT-BR v0.9.7 (Dublagem PT-BR completa)\nExec=env DISPLAY=:21 /opt/erpt-br/ERPT-BR.sh\nIcon=audio-x-generic\nTerminal=false\nCategories=Game;\n' > /usr/share/applications/erpt-br.desktop && \
+    cp -f /usr/share/applications/erpt-br.desktop "/home/user/Desktop/Dublagem PT-BR Elden Ring.desktop" && \
+    chmod 0644 /usr/share/applications/erpt-br.desktop && \
+    chmod 0755 "/home/user/Desktop/Dublagem PT-BR Elden Ring.desktop" && \
+    chown -Rh user:root /opt/erpt-br /home/user/Desktop
 
 # 9. Compilar shims 8BitDo userspace v2 (uinput_xtest_shim.so + virtual_gamepad_evdev.so) direto no build
 COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
