@@ -15,9 +15,11 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" \
       ca-certificates curl wget git sudo unzip zstd xz-utils jq rsync sqlite3 age \
       gcc make build-essential dbus-x11 ffmpeg dnsmasq \
-      xserver-xorg-core x11-xserver-utils x11-utils xdotool wmctrl xinput \
+      xserver-xorg-core x11-xserver-utils x11-utils xdotool wmctrl xinput xclip xcape \
       libx11-dev libxrandr-dev libxtst-dev \
       xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter \
+      xfce4-genmon-plugin xfce4-clipman-plugin \
+      gnome-text-editor gnome-system-monitor gnome-calculator \
       gtk2-engines-murrine sassc fonts-inter language-pack-pt language-pack-gnome-pt \
       hunspell-pt-br locales tzdata gvfs gvfs-daemons gvfs-backends gvfs-fuse \
       dconf-cli xdg-desktop-portal-gtk picom nemo feh rofi yad papirus-icon-theme \
@@ -34,8 +36,11 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
 # 2. Usuario 'user' com limits altos, sem HOME=/root, e 15 servicos ociosos + ollama desativados
 RUN (id -u user >/dev/null 2>&1 || useradd -m -u 1001 -s /bin/bash user) && \
     usermod -aG video,render user && \
-    sed -i '/^HOME=\/root$/d' /etc/environment 2>/dev/null || true && \
+    sed -i '/^HOME=\/root$/d; /^DISPLAY=:20$/d; /^KDE_/d; /^KWIN_/d; /^DESKTOP_SESSION=plasma$/d; /^XDG_CURRENT_DESKTOP=KDE$/d; /^PIPEWIRE_LATENCY=128\/48000$/d' /etc/environment 2>/dev/null || true && \
+    printf 'DISPLAY=:21\nXDG_CURRENT_DESKTOP=XFCE\nXDG_SESSION_DESKTOP=xfce\nDESKTOP_SESSION=xfce\nPIPEWIRE_LATENCY=480/48000\n' >> /etc/environment && \
+    rm -f /etc/xdg/autostart/picom.desktop && \
     ([ -f /etc/supervisor/conf.d/dbus-session.conf ] && sed -i 's|HOME=/root|HOME=/home/user|g' /etc/supervisor/conf.d/dbus-session.conf || true) && \
+    ([ -f /etc/supervisor/conf.d/lactd.conf ] && sed -i 's/^autostart=.*/autostart=false/' /etc/supervisor/conf.d/lactd.conf || true) && \
     for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies syncthing tensorboard tomcat tunnel_manager vgl-desktop-patcher x11vnc x-server ollama; do \
       [ -f "/etc/supervisor/conf.d/${svc}.conf" ] && sed -i 's/^autostart=.*/autostart=false/' "/etc/supervisor/conf.d/${svc}.conf" || true; \
     done && \
@@ -51,9 +56,12 @@ RUN curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o /t
     rm -rf /tmp/rclone* && \
     curl -fsSL https://github.com/mtkennerly/ludusavi/releases/download/v0.31.0/ludusavi-v0.31.0-linux.tar.gz -o /tmp/lud.tar.gz && \
     tar -xzf /tmp/lud.tar.gz -C /usr/local/bin ludusavi && chmod 0755 /usr/local/bin/ludusavi && rm -f /tmp/lud.tar.gz && \
-    (curl -fsSL "https://github.com/flightlessmango/MangoHud/releases/download/v0.8.4/MangoHud-0.8.4.r0.g992103e.tar.gz" -o /tmp/mh.tar.gz && \
-      mkdir -p /tmp/mh && tar -xzf /tmp/mh.tar.gz -C /tmp/mh && \
-      bash "$(find /tmp/mh -name mangohud-setup.sh | head -n1)" install || true) && \
+    curl -fsSL "https://github.com/flightlessmango/MangoHud/releases/download/v0.8.4/MangoHud-0.8.4.r0.g992103e.tar.gz" -o /tmp/mh.tar.gz && \
+    mkdir -p /tmp/mh && tar -xzf /tmp/mh.tar.gz -C /tmp/mh && \
+    MH_DIR="$(dirname "$(find /tmp/mh -name mangohud-setup.sh | head -n1)")" && \
+    ([ -f "$MH_DIR/MangoHud-package.tar" ] && tar -xf "$MH_DIR/MangoHud-package.tar" -C "$MH_DIR" || true) && \
+    (cd "$MH_DIR" && bash ./mangohud-setup.sh install) && \
+    command -v mangohud >/dev/null && ls /usr/share/vulkan/implicit_layer.d/*MangoHud*.json >/dev/null && \
     rm -rf /tmp/mh* && \
     curl -fsSL https://tailscale.com/install.sh | sh && \
     rm -rf /var/lib/apt/lists/*
@@ -97,46 +105,61 @@ RUN mkdir -p /usr/local/lib/sunshine_libs /usr/local/src/moonlight-gamepad && \
 
 # 8. Copiar scripts publicos limpos (0% segredos) e configurar supervisor/cron/onstart
 COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
+COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
+COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
 COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
 COPY scripts/mic-bridge-vm.py /usr/local/bin/mic-bridge-vm.py
 COPY scripts/garantir-audio-e-controle.sh /usr/local/bin/garantir-audio-e-controle.sh
 COPY scripts/cloudpc-autoboot.sh /usr/local/bin/cloudpc-autoboot.sh
 COPY scripts/sunshine-watchdog.sh /usr/local/bin/sunshine-watchdog.sh
 COPY scripts/chrome-fix /usr/local/bin/chrome-fix
+COPY scripts/discord-fix /usr/local/bin/discord-fix
+COPY scripts/steam-eldenring-coop-wrap /usr/local/bin/steam-eldenring-coop-wrap
 COPY scripts/religar-sunshine.sh /home/user/religar-sunshine.sh
 COPY scripts/launch-steam-21.sh /home/user/launch-steam-21.sh
 COPY scripts/launch-steam-limpa-coop.sh /home/user/launch-steam-limpa-coop.sh
+COPY scripts/jogar-seamless.sh /home/user/jogar-seamless.sh
 COPY scripts/voltar-steam-slssteam.sh /home/user/voltar-steam-slssteam.sh
 COPY scripts/steamrt-bypass-entry /home/user/.local/share/steamrt-bypass/_v2-entry-point
+COPY supervisor/xfce-21.conf /etc/supervisor/conf.d/xfce-21.conf
+COPY supervisor/xhost-21.conf /etc/supervisor/conf.d/xhost-21.conf
+COPY supervisor/xfce-21-watchdog.conf /etc/supervisor/conf.d/xfce-21-watchdog.conf
 COPY entrypoint-cloud21.sh /usr/local/bin/entrypoint-cloud21.sh
 COPY sync-saves-imortais.sh /usr/local/bin/sync-saves-imortais.sh
 
 RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
+    ln -sf /usr/local/bin/discord-fix /usr/local/bin/discord && \
+    ([ -x /usr/local/bin/supervisord ] && [ ! -e /usr/bin/supervisord ] && ln -sf /usr/local/bin/supervisord /usr/bin/supervisord || true) && \
     printf '#!/bin/bash\n/usr/local/bin/cloudpc-autoboot.sh >> /var/log/cloudpc-autoboot.log 2>&1\n' > /root/onstart.sh && \
     printf '[program:x-server-21]\ncommand=/usr/local/bin/start-xorg-21.sh\nautorestart=true\npriority=20\nstdout_logfile=/var/log/supervisor/x-server-21.log\nstderr_logfile=/var/log/supervisor/x-server-21.err\n' > /etc/supervisor/conf.d/x-server-21.conf && \
-    printf '[program:dnsmasq]\ncommand=/usr/sbin/dnsmasq -k\nautostart=true\nautorestart=true\npriority=10\nstdout_logfile=/var/log/supervisor/dnsmasq.log\nstderr_logfile=/var/log/supervisor/dnsmasq.err\n' > /etc/supervisor/conf.d/dnsmasq.conf && \
+    printf '[program:dnsmasq]\ncommand=/usr/sbin/dnsmasq -k --conf-dir=/etc/dnsmasq.d,*.conf\nautostart=true\nautorestart=true\npriority=10\nstdout_logfile=/var/log/supervisor/dnsmasq.log\nstderr_logfile=/var/log/supervisor/dnsmasq.err\n' > /etc/supervisor/conf.d/dnsmasq.conf && \
     printf '[program:tailscaled]\ncommand=/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --tun=userspace-networking\nautostart=true\nautorestart=true\npriority=15\nstdout_logfile=/var/log/tailscaled.log\nredirect_stderr=true\n' > /etc/supervisor/conf.d/tailscaled.conf && \
     printf '* * * * * root /usr/local/bin/sunshine-watchdog.sh\n' > /etc/cron.d/sunshine-watchdog && \
     printf '*/5 * * * * root /usr/local/bin/fix-luatools-hosts.sh >/dev/null 2>&1\n' > /etc/cron.d/fix-luatools-hosts && \
     printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
     chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
-    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/mic-bridge-vm.py \
+    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
+      /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/mic-bridge-vm.py \
       /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
-      /usr/local/bin/chrome-fix /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
+      /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
+      /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
       /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
-      /home/user/launch-steam-limpa-coop.sh /home/user/voltar-steam-slssteam.sh \
+      /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/voltar-steam-slssteam.sh \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
     chown -R user:root /home/user
 
-# Hook opcional para compilar uinput_xtest_shim.so v2 + virtual_gamepad_evdev.so se fontes forem adicionados em shims/moonlight-gamepad/
-# (Mantem imagem 100% publica mesmo quando o diretorio nao contem fontes ainda)
-RUN mkdir -p /usr/local/src/moonlight-gamepad && \
-    if [ -f /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c ]; then \
-      gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst; \
-    fi && \
-    if [ -f /usr/local/src/moonlight-gamepad/virtual_gamepad_evdev.c ]; then \
-      gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/virtual_gamepad_evdev.c -o /usr/local/lib/virtual_gamepad_evdev.so -ldl; \
-    fi
+# 8b. Pre-instalar binarios limpos de slsteam-moon + Lumen + LuaTools (0% sessoes/tokens)
+RUN su -s /bin/bash user -c 'export HOME=/home/user USER=user LOGNAME=user LANG=pt_BR.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/home/user/.local/bin"; curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash' </dev/null || true && \
+    ([ -f /home/user/.local/share/SLSsteam/path/steam ] && chmod 0755 /home/user/.local/share/SLSsteam/path/steam || true) && \
+    rm -f /home/user/.local/share/Lumen/luatools/backend/data/lua_tools_auth.json && \
+    rm -rf /home/user/.config/SLSsteam/config.yaml /home/user/.steam/debian-installation/config/stplug-in && \
+    chown -R user:root /home/user
+
+# 9. Compilar shims 8BitDo userspace v2 (uinput_xtest_shim.so + virtual_gamepad_evdev.so) direto no build
+COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
+RUN gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst && \
+    gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/virtual_gamepad_evdev.c -o /usr/local/lib/virtual_gamepad_evdev.so -ldl && \
+    chmod 0755 /usr/local/lib/uinput_xtest_shim.so /usr/local/lib/virtual_gamepad_evdev.so
 
 EXPOSE 22/tcp 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 41641/udp
 ENTRYPOINT ["/usr/local/bin/entrypoint-cloud21.sh"]

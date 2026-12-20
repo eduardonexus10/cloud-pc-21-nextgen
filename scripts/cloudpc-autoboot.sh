@@ -46,10 +46,11 @@ for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies synct
   [ -f "/etc/supervisor/conf.d/${svc}.conf" ] && sed -i 's/^autostart=.*/autostart=false/' "/etc/supervisor/conf.d/${svc}.conf"
 done
 
+SUP_BIN="$(command -v supervisord || echo /usr/local/bin/supervisord)"
 if ! supervisorctl status >/dev/null 2>&1; then
   pkill -x supervisord 2>/dev/null || true
   sleep 1
-  /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+  "$SUP_BIN" -c /etc/supervisor/supervisord.conf
   sleep 2
 fi
 
@@ -117,7 +118,17 @@ SCONF
   chown user:root /home/user/.config/sunshine/sunshine.conf
 fi
 
-# Subir Sunshine via setsid
+# Wallpaper gsettings (Cinnamon/GNOME usados pelo nemo-desktop)
+if [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && [ -S /run/user/1001/dbus/session_bus_socket ]; then
+  WP_URI='file:///home/user/Pictures/Wallpapers/win11-bloom-dark.jpg'
+  runuser -u user -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" gsettings set org.cinnamon.desktop.background picture-uri "$WP_URI" 2>/dev/null || true
+  runuser -u user -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" gsettings set org.gnome.desktop.background picture-uri "$WP_URI" 2>/dev/null || true
+  runuser -u user -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" gsettings set org.gnome.desktop.background picture-uri-dark "$WP_URI" 2>/dev/null || true
+fi
+
+# Subir Sunshine via setsid apenas apos DISPLAY=:21 responder
 if ! pgrep -x sunshine >/dev/null 2>&1; then
-  [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
+  if DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+    [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
+  fi
 fi

@@ -8,6 +8,8 @@ if pgrep -x sunshine >/dev/null 2>&1; then
 fi
 
 unset XSHIM_DEBUG
+[ "$(id -u)" -eq 0 ] && { mkdir -p /dev/input && chmod 1777 /dev/input; } || true
+[ -x /usr/bin/sunshine ] && setcap -r /usr/bin/sunshine 2>/dev/null || true
 [ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1 || true
 
 PRELOAD_LIST="/usr/local/lib/nvenc_container_fix.so"

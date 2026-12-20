@@ -1,5 +1,5 @@
 #!/bin/bash
-# voltar-steam-slssteam.sh — Fecha jogo/Steam limpa e retorna para SLSsteam v3.1 + Lumen/LuaTools
+# voltar-steam-slssteam.sh — Fecha jogo/Steam limpa e retorna para SLSsteam v3.2 + Lumen/LuaTools
 export DISPLAY=:21
 export XDG_RUNTIME_DIR=/run/user/1001
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket"
@@ -25,4 +25,4 @@ if ! pgrep -x lumen >/dev/null 2>&1 && [ -x /home/user/.local/share/Lumen/lumen 
 fi
 
 nohup /home/user/launch-steam-21.sh > /home/user/steam.log 2>&1 </dev/null &
-command -v notify-send >/dev/null 2>&1 && notify-send "Steam SLSsteam + LuaTools" "Voltando para a Steam com SLSsteam v3.1 + Lumen/LuaTools..." 2>/dev/null || true
+command -v notify-send >/dev/null 2>&1 && notify-send "Steam SLSsteam + LuaTools" "Voltando para a Steam com SLSsteam v3.2 + Lumen/LuaTools..." 2>/dev/null || true

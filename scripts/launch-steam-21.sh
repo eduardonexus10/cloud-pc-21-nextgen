@@ -1,5 +1,5 @@
 #!/bin/bash
-# launch-steam-21.sh — Modo SLSsteam v3.1 + Lumen/LuaTools na tela :21
+
 # >>> MOONLIGHT_GAMEPAD_V2 >>>
 export SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1
@@ -23,53 +23,105 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
-export DISPLAY=:21
-export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
-export LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt:en
-unset GTK_IM_MODULE QT_IM_MODULE XMODIFIERS XIM
-
 export SDL_VIDEO_X11_XRANDR=0 SDL_VIDEO_X11_XINERAMA=0 SDL_VIDEO_X11_XVIDMODE=0
-export SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0
-export STEAM_FORCE_DESKTOPUI_SCALING=1.5
-export STEAM_FORCE_CLIENT=steamrt64
-export STEAM_RUNTIME=1
-export STEAM_FRAME_FORCE_CLOSE=1
-export STEAM_RUNTIME_STEAMRT="$HOME/.local/share/steamrt-bypass"
-export SLSM_STEAM_BIN="$HOME/.steam/debian-installation/steam.sh"
-
-# GPU NVIDIA dedicada
-export __NV_PRIME_RENDER_OFFLOAD=1
-export __GLX_VENDOR_LIBRARY_NAME=nvidia
+export DISPLAY=:21 LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt:en
+export XAUTHORITY=/dev/null
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
+fi
+export PULSE_SERVER="unix:${XDG_RUNTIME_DIR}/pulse/native"
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_SESSION_DESKTOP=xfce
+export DESKTOP_SESSION=xfce
+unset KDE_FULL_SESSION KDE_SESSION_VERSION KDE_APPLICATIONS_AS_SCOPE GTK_IM_MODULE QT_IM_MODULE XMODIFIERS XIM
+[ -f "$HOME/.config/win11-scale.conf" ] && . "$HOME/.config/win11-scale.conf"
+export STEAM_FORCE_DESKTOPUI_SCALING="${STEAM_SCALE:-1.25}"
+export LP_NUM_THREADS=1 STEAM_FORCE_CLIENT=steamrt64
+export STEAM_RUNTIME_STEAMRT="/home/user/.local/share/steamrt-bypass"
+export __GL_SHADER_DISK_CACHE=1 __GL_SHADER_DISK_CACHE_SIZE=10737418240
+export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+export __GL_SHADER_DISK_CACHE_PATH=$HOME/.cache/nv-shaders
+export __GL_THREADED_OPTIMIZATIONS=1
+export __GL_SYNC_TO_VBLANK=0
+export DXVK_STATE_CACHE=1 DXVK_STATE_CACHE_PATH=$HOME/.cache/dxvk
+export VKD3D_SHADER_CACHE_PATH=$HOME/.cache/vkd3d
+export PROTON_ENABLE_NVAPI=1 PROTON_HIDE_NVIDIA_GPU=0
+export PROTON_NVIDIA_LIBS=1 PROTON_NVIDIA_NVCUDA=1
+export WINEFSYNC=1 PROTON_NO_FSYNC=0
+export WINEDEBUG=-all
+export DXVK_LOG_LEVEL=none
+export VKD3D_DEBUG=none
+export PROTON_LOG=0
 export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
 export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 
-# Caches de Shader 10 GB
 mkdir -p "$HOME/.cache/nv-shaders" "$HOME/.cache/dxvk" "$HOME/.cache/vkd3d"
-export __GL_SHADER_DISK_CACHE=1
-export __GL_SHADER_DISK_CACHE_SIZE=10737418240
-export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
-export __GL_SHADER_DISK_CACHE_PATH="$HOME/.cache/nv-shaders"
-export __GL_THREADED_OPTIMIZATIONS=1
-export DXVK_STATE_CACHE=1 DXVK_STATE_CACHE_PATH="$HOME/.cache/dxvk"
-export VKD3D_SHADER_CACHE_PATH="$HOME/.cache/vkd3d"
 
-# Proton / NVIDIA / FSYNC
-export PROTON_ENABLE_NVAPI=1 PROTON_HIDE_NVIDIA_GPU=0
-export PROTON_NVIDIA_LIBS=1 PROTON_NVIDIA_NVCUDA=1
-export PROTON_ENABLE_NGX_UPDATER=1 PROTON_NO_XIM=1
-export PROTON_NO_FSYNC=0 WINEFSYNC=1
-
-# PipeWire blindado
-export PIPEWIRE_LATENCY="480/48000"
-export PULSE_LATENCY_MSEC=30
-
-if [ -x "$HOME/.local/share/SLSsteam/path/steam" ]; then
-  STEAM_BIN="$HOME/.local/share/SLSsteam/path/steam"
-else
-  STEAM_BIN="$(command -v /usr/games/steam || command -v steam)"
+STEAM_SH="/home/user/.steam/debian-installation/steam.sh"
+if [ ! -x "$STEAM_SH" ]; then
+    echo "ERRO: $STEAM_SH não encontrado ou não executável." >&2
+    command -v zenity >/dev/null 2>&1 && zenity --error --width=460 \
+        --title="Erro ao abrir a Steam" \
+        --text="Arquivo não encontrado:\n$STEAM_SH" 2>/dev/null || true
+    exit 1
 fi
 
-exec "$STEAM_BIN" \
-  -cef-disable-gpu -cef-disable-gpu-sandbox -cef-disable-sandbox \
-  -cef-disable-seccomp-sandbox -no-cef-sandbox \
-  "$@" >> "$HOME/steam.log" 2>&1
+patch_steam_container_compat() {
+    local f magic
+    local targets=(
+        "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-check-requirements"
+        "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/i386/usr/bin/steam-runtime-check-requirements"
+        "/home/user/.steam/debian-installation/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-check-requirements"
+        "/home/user/.steam/debian-installation/steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/bin/steam-runtime-check-requirements"
+        /home/user/.steam/debian-installation/steamapps/common/SteamLinuxRuntime*/pressure-vessel/bin/steam-runtime-check-requirements
+    )
+    for f in "${targets[@]}"; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        magic=$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+        if [ "$magic" = "7f454c46" ]; then
+            [ -e "${f}.orig" ] || cp -a "$f" "${f}.orig" 2>/dev/null || true
+            printf '#!/bin/sh\nexit 0\n' > "$f" 2>/dev/null || true
+            chmod +x "$f" 2>/dev/null || true
+        fi
+    done
+
+    for f in /home/user/.steam/debian-installation/steamapps/common/SteamLinuxRuntime*/_v2-entry-point; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        if ! grep -q "steamrt-bypass" "$f" 2>/dev/null; then
+            [ -e "${f}.orig" ] || cp -a "$f" "${f}.orig" 2>/dev/null || true
+            cat > "$f" 2>/dev/null << 'EOF' || true
+#!/bin/bash
+# Bypass pressure-vessel/bwrap inside Docker/Vast.ai containers (no CLONE_NEWUSER)
+unset PRESSURE_VESSEL_PREFIX
+exec "/home/user/.local/share/steamrt-bypass/pressure-vessel/bin/pressure-vessel-unruntime" "$@"
+EOF
+            chmod +x "$f" 2>/dev/null || true
+        fi
+    done
+}
+
+patch_steam_container_compat
+(
+    for _ in $(seq 1 30); do
+        patch_steam_container_compat
+        for p in $(pgrep -x steamwebhelper 2>/dev/null); do
+            renice -n 15 -p "$p" >/dev/null 2>&1 || true
+            ionice -c 3 -p "$p" >/dev/null 2>&1 || true
+        done
+        sleep 1
+    done
+) >/dev/null 2>&1 &
+
+if ! pgrep -u "$(id -u)" -f '/(ubuntu12_32|steamrt64)/steam([[:space:]]|$)' >/dev/null 2>&1; then
+    rm -f /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting
+fi
+rm -f /home/user/.steam/debian-installation/.crash
+
+SLS_WRAPPER="/home/user/.local/share/SLSsteam/path/steam"
+if [ -x "$SLS_WRAPPER" ]; then
+    export SLSM_STEAM_BIN="$STEAM_SH"
+    exec "$SLS_WRAPPER" -cef-disable-gpu -cef-disable-gpu-sandbox -cef-disable-sandbox -cef-disable-seccomp-sandbox -no-cef-sandbox "$@"
+fi
+
+exec "$STEAM_SH" -cef-disable-gpu -cef-disable-gpu-sandbox -cef-disable-sandbox -cef-disable-seccomp-sandbox -no-cef-sandbox "$@"

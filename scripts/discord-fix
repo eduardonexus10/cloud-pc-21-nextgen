@@ -1,0 +1,78 @@
+#!/bin/bash
+export DISPLAY="${DISPLAY:-:21}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
+fi
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_SESSION_DESKTOP=xfce
+export DESKTOP_SESSION=xfce
+unset KDE_FULL_SESSION KDE_SESSION_VERSION KDE_APPLICATIONS_AS_SCOPE
+
+export PULSE_SERVER="${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}"
+export PIPEWIRE_RUNTIME_DIR="${PIPEWIRE_RUNTIME_DIR:-$XDG_RUNTIME_DIR}"
+export LANG="${LANG:-pt_BR.UTF-8}"
+export LANGUAGE="${LANGUAGE:-pt_BR:pt}"
+export LC_ALL="${LC_ALL:-pt_BR.UTF-8}"
+export TZ="${TZ:-America/Sao_Paulo}"
+export LP_NUM_THREADS=1
+[ -f "$HOME/.config/win11-scale.conf" ] && . "$HOME/.config/win11-scale.conf"
+
+find_main_discord_window() {
+  local pid="$1"
+  local wid fallback="" role wm_class width height
+  for wid in $(xdotool search --all --pid "$pid" --class discord 2>/dev/null); do
+    role=$(xprop -id "$wid" WM_WINDOW_ROLE 2>/dev/null || true)
+    if [[ "$role" == *'"browser-window"'* ]]; then
+      echo "$wid"
+      return 0
+    fi
+    if [ -z "$fallback" ]; then
+      wm_class=$(xprop -id "$wid" WM_CLASS 2>/dev/null || true)
+      if [[ "$wm_class" == *'"discord"'* ]]; then
+        width=$(xwininfo -id "$wid" 2>/dev/null | awk '/Width:/{print $2; exit}')
+        height=$(xwininfo -id "$wid" 2>/dev/null | awk '/Height:/{print $2; exit}')
+        if [ "${width:-0}" -gt 200 ] && [ "${height:-0}" -gt 200 ]; then
+          fallback="$wid"
+        fi
+      fi
+    fi
+  done
+  [ -n "$fallback" ] && echo "$fallback"
+}
+
+is_window_viewable() {
+  local wid="$1"
+  xwininfo -id "$wid" 2>/dev/null | grep -q 'Map State: IsViewable'
+}
+
+DISCORD_PID=$(ps -u "$(id -u)" -ww -eo pid=,args= | awk '/\.config\/discord\/.*\/Discord($| )/ && !/--type=/{print $1; exit}')
+
+if [ -n "${DISCORD_PID:-}" ]; then
+  MAIN_WIN=$(find_main_discord_window "$DISCORD_PID")
+  if [ -n "${MAIN_WIN:-}" ]; then
+    dbus-send --session --dest="org.freedesktop.StatusNotifierItem-${DISCORD_PID}-1" --type=method_call --print-reply /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0 >/dev/null 2>&1 || \
+      dbus-send --session --dest="org.freedesktop.StatusNotifierItem-${DISCORD_PID}-1" --type=method_call --print-reply /StatusNotifierItem org.freedesktop.StatusNotifierItem.Activate int32:0 int32:0 >/dev/null 2>&1 || true
+    sleep 0.25
+    if ! is_window_viewable "$MAIN_WIN"; then
+      xdotool windowmap "$MAIN_WIN" >/dev/null 2>&1 || true
+      sleep 0.15
+    fi
+    wmctrl -i -a "$MAIN_WIN" >/dev/null 2>&1 || true
+    xdotool windowactivate "$MAIN_WIN" >/dev/null 2>&1 || true
+    if [ $# -eq 0 ] && is_window_viewable "$MAIN_WIN"; then
+      exit 0
+    fi
+  else
+    pkill -TERM -u "$(id -u)" -f '/\.config/discord/.*/Discord' 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8; do
+      pgrep -u "$(id -u)" -f '/\.config/discord/.*/Discord' >/dev/null 2>&1 || break
+      sleep 0.25
+    done
+    pkill -KILL -u "$(id -u)" -f '/\.config/discord/.*/Discord' 2>/dev/null || true
+    rm -f "$HOME/.config/discord/Singleton"*
+  fi
+fi
+
+# Container sem SUID sandbox: passa --no-sandbox e limita threads de rasterizacao
+exec /usr/share/discord/discord --no-sandbox --disable-dev-shm-usage --num-raster-threads=1 "$@"

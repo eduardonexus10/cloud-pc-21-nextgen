@@ -1,0 +1,34 @@
+#!/bin/bash
+# steam-eldenring-coop-wrap — Wrapper Steam limpa (Spacewar 480) + 8BitDo para Elden Ring Seamless Co-op
+# >>> MOONLIGHT_GAMEPAD_V2 >>>
+export SDL_JOYSTICK_DISABLE_UDEV=1
+export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1
+export PROTON_PREFER_SDL=1
+export PROTON_USE_SDL=1
+export PROTON_DISABLE_HIDRAW=1
+export PROTON_ENABLE_HIDRAW=0
+export PROTON_NO_STEAMINPUT=1
+unset SDL_GAMECONTROLLER_IGNORE_DEVICES SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT SteamVirtualGamepadInfo SteamVirtualGamepadInfo_Proton SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD
+if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
+    case ":${LD_PRELOAD:-}:" in
+        *:/usr/local/lib/virtual_gamepad_evdev.so:*) ;;
+        *) export LD_PRELOAD="/usr/local/lib/virtual_gamepad_evdev.so${LD_PRELOAD:+:$LD_PRELOAD}" ;;
+    esac
+    if [ -n "${WINE_LD_PRELOAD:-}" ]; then
+        case ":${WINE_LD_PRELOAD}:" in
+            *:/usr/local/lib/virtual_gamepad_evdev.so:*) ;;
+            *) export WINE_LD_PRELOAD="/usr/local/lib/virtual_gamepad_evdev.so:${WINE_LD_PRELOAD}" ;;
+        esac
+    fi
+fi
+# <<< MOONLIGHT_GAMEPAD_V2 <<<
+
+export DISPLAY=:21
+export XDG_RUNTIME_DIR=/run/user/1001
+export PULSE_SERVER=unix:/run/user/1001/pulse/native
+export SteamAppId=480
+export SteamGameId=480
+export WINEDLLOVERRIDES="OnlineFix64=n,b"
+unset LD_AUDIT SLSM_STEAM_BIN
+
+exec "$@"
