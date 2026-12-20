@@ -59,6 +59,19 @@ export PIPEWIRE_LATENCY="480/48000"
 export PULSE_LATENCY_MSEC=30
 
 STEAM_SH="$HOME/.steam/debian-installation/steam.sh"
+
+if [ ! -x "$STEAM_SH" ] && [ -f /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz ]; then
+    mkdir -p /home/user/.steam/debian-installation
+    tar --skip-old-files -xJf /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz -C /home/user/.steam/debian-installation
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/steam
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/root
+    ln -sfn /home/user/.steam/debian-installation/ubuntu12_32 /home/user/.steam/bin32
+    ln -sfn /home/user/.steam/bin32 /home/user/.steam/bin
+    ln -sfn /home/user/.steam/debian-installation/linux32 /home/user/.steam/sdk32
+    ln -sfn /home/user/.steam/debian-installation/linux64 /home/user/.steam/sdk64
+    chmod +x "$STEAM_SH" 2>/dev/null || true
+fi
+
 [ -x "$STEAM_SH" ] || STEAM_SH="$(command -v /usr/games/steam || command -v steam)"
 
 exec "$STEAM_SH" \

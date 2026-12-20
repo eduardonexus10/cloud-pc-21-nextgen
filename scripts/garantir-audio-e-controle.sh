@@ -73,7 +73,7 @@ if run_pw pactl info >/dev/null 2>&1; then
     run_pw pactl unload-module "$mod_id" >/dev/null 2>&1 || true
   done
 
-  # Garante sink-sunshine-stereo (Default Sink 100%)
+  # Garante sink-sunshine-stereo (Default Sink 200%)
   if ! run_pw pactl list short sinks | grep -q 'sink-sunshine-stereo'; then
     run_pw pactl load-module module-null-sink sink_name=sink-sunshine-stereo \
       sink_properties=device.description=Sunshine_Stereo rate=48000 channels=2 >/dev/null 2>&1 || true
@@ -97,7 +97,8 @@ if run_pw pactl info >/dev/null 2>&1; then
   fi
 
   run_pw pactl set-default-sink sink-sunshine-stereo >/dev/null 2>&1 || true
-  run_pw pactl set-sink-volume sink-sunshine-stereo 100% >/dev/null 2>&1 || true
+  run_pw pactl set-sink-mute sink-sunshine-stereo 0 >/dev/null 2>&1 || true
+  run_pw pactl set-sink-volume sink-sunshine-stereo 200% >/dev/null 2>&1 || true
   run_pw pactl set-default-source mic_notebook_eduardo >/dev/null 2>&1 || true
   run_pw pactl set-source-volume mic_notebook_eduardo 100% >/dev/null 2>&1 || true
 fi

@@ -46,12 +46,32 @@ for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies synct
   [ -f "/etc/supervisor/conf.d/${svc}.conf" ] && sed -i 's/^autostart=.*/autostart=false/' "/etc/supervisor/conf.d/${svc}.conf"
 done
 
+# Corrigir pipewire.sh (template Vast espera X20, mas nosso display e :21)
+[ -f /opt/supervisor-scripts/pipewire.sh ] && sed -i 's|socket="/tmp/.X11-unix/X\${DISPLAY#\*:}"|socket="/tmp/.X11-unix/X21"|g' /opt/supervisor-scripts/pipewire.sh || true
+for cf in /etc/supervisor/conf.d/pipewire.conf /etc/supervisor/conf.d/pipewire-pulse.conf /etc/supervisor/conf.d/wireplumber.conf; do
+  if [ -f "$cf" ] && ! grep -q 'DISPLAY=":21"' "$cf"; then
+    sed -i 's|HOME="/home/user",PROC_NAME=|HOME="/home/user",DISPLAY=":21",XDG_RUNTIME_DIR="/run/user/1001",PROC_NAME=|g' "$cf"
+  fi
+done
+
 SUP_BIN="$(command -v supervisord || echo /usr/local/bin/supervisord)"
 if ! supervisorctl status >/dev/null 2>&1; then
-  pkill -x supervisord 2>/dev/null || true
-  sleep 1
-  "$SUP_BIN" -c /etc/supervisor/supervisord.conf
-  sleep 2
+  if pgrep -x supervisord >/dev/null 2>&1; then
+    for _ in $(seq 1 8); do
+      supervisorctl status >/dev/null 2>&1 && break
+      sleep 1
+    done
+  fi
+  if ! supervisorctl status >/dev/null 2>&1; then
+    pkill -TERM -x supervisord 2>/dev/null || true
+    for _ in $(seq 1 10); do
+      pgrep -x supervisord >/dev/null 2>&1 || break
+      sleep 1
+    done
+    rm -f /var/run/supervisor.sock
+    "$SUP_BIN" -c /etc/supervisor/supervisord.conf
+    sleep 3
+  fi
 fi
 
 for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies syncthing tensorboard tomcat tunnel_manager vgl-desktop-patcher x11vnc x-server ollama; do
@@ -130,5 +150,27 @@ fi
 if ! pgrep -x sunshine >/dev/null 2>&1; then
   if DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
     [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
+  fi
+fi
+
+# Reaplicar audio 200% apos Sunshine e auto-start idempotente da Steam
+sleep 2
+[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh || true
+
+if [ -s /home/user/.steam/debian-installation/local.vdf ] && \
+   [ -s /home/user/.steam/debian-installation/config/loginusers.vdf ] && \
+   [ -x /home/user/launch-steam-21.sh ] && \
+   DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+  if ! pgrep -u user -f '/(steamrt64|ubuntu12_32)/steam([[:space:]]|$)' >/dev/null 2>&1; then
+    : > /home/user/steam.log
+    chown user:root /home/user/steam.log 2>/dev/null || true
+    nohup runuser -u user -- setsid env \
+      HOME=/home/user USER=user LOGNAME=user \
+      DISPLAY=:21 XAUTHORITY=/dev/null \
+      XDG_RUNTIME_DIR=/run/user/1001 \
+      DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/dbus/session_bus_socket \
+      PULSE_SERVER=unix:/run/user/1001/pulse/native \
+      LANG=pt_BR.UTF-8 \
+      /home/user/launch-steam-21.sh >/home/user/steam.log 2>&1 </dev/null &
   fi
 fi

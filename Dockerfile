@@ -39,6 +39,10 @@ RUN (id -u user >/dev/null 2>&1 || useradd -m -u 1001 -s /bin/bash user) && \
     sed -i '/^HOME=\/root$/d; /^DISPLAY=:20$/d; /^KDE_/d; /^KWIN_/d; /^DESKTOP_SESSION=plasma$/d; /^XDG_CURRENT_DESKTOP=KDE$/d; /^PIPEWIRE_LATENCY=128\/48000$/d' /etc/environment 2>/dev/null || true && \
     printf 'DISPLAY=:21\nXDG_CURRENT_DESKTOP=XFCE\nXDG_SESSION_DESKTOP=xfce\nDESKTOP_SESSION=xfce\nPIPEWIRE_LATENCY=480/48000\n' >> /etc/environment && \
     rm -f /etc/xdg/autostart/picom.desktop && \
+    ([ -f /opt/supervisor-scripts/pipewire.sh ] && sed -i 's|socket="/tmp/.X11-unix/X\${DISPLAY#\*:}"|socket="/tmp/.X11-unix/X21"|g' /opt/supervisor-scripts/pipewire.sh || true) && \
+    for pcf in /etc/supervisor/conf.d/pipewire.conf /etc/supervisor/conf.d/pipewire-pulse.conf /etc/supervisor/conf.d/wireplumber.conf; do \
+      [ -f "$pcf" ] && sed -i 's|HOME="/home/user",PROC_NAME=|HOME="/home/user",DISPLAY=":21",XDG_RUNTIME_DIR="/run/user/1001",PROC_NAME=|g' "$pcf" || true; \
+    done && \
     ([ -f /etc/supervisor/conf.d/dbus-session.conf ] && sed -i 's|HOME=/root|HOME=/home/user|g' /etc/supervisor/conf.d/dbus-session.conf || true) && \
     ([ -f /etc/supervisor/conf.d/lactd.conf ] && sed -i 's/^autostart=.*/autostart=false/' /etc/supervisor/conf.d/lactd.conf || true) && \
     for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies syncthing tensorboard tomcat tunnel_manager vgl-desktop-patcher x11vnc x-server ollama; do \
@@ -93,6 +97,22 @@ RUN mkdir -p /home/user/.local/share/Steam/compatibilitytools.d /home/user/.stea
     TMF=$(find /home/user/.local/share/Steam/compatibilitytools.d/GE-Proton11-19* -maxdepth 2 -name toolmanifest.vdf 2>/dev/null | head -n1 || true) && \
     ([ -n "$TMF" ] && sed -i '/require_tool_appid/d' "$TMF" || true) && \
     ln -sfn /home/user/.local/share/Steam/compatibilitytools.d /home/user/.steam/debian-installation/compatibilitytools.d && \
+    ([ -f /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz ] && tar --skip-old-files -xJf /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz -C /home/user/.steam/debian-installation || true) && \
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/steam && \
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/root && \
+    ln -sfn /home/user/.steam/debian-installation/ubuntu12_32 /home/user/.steam/bin32 && \
+    ln -sfn /home/user/.steam/bin32 /home/user/.steam/bin && \
+    ln -sfn /home/user/.steam/debian-installation/linux32 /home/user/.steam/sdk32 && \
+    ln -sfn /home/user/.steam/debian-installation/linux64 /home/user/.steam/sdk64 && \
+    mkdir -p /home/user/.local/share/steamrt-bypass/pressure-vessel/bin /home/user/.local/share/steamrt-bypass/pressure-vessel/libexec/steam-runtime-tools-0 /home/user/.local/share/steamrt-bypass/bin && \
+    printf '#!/bin/sh\nexit 0\n' > /home/user/.local/share/steamrt-bypass/bin/steam-runtime-check-requirements && \
+    printf '#!/bin/sh\nexit 0\n' > /home/user/.local/share/steamrt-bypass/pressure-vessel/bin/steam-runtime-check-requirements && \
+    printf '#!/bin/bash\nexport container=pressure-vessel\nexec "/home/user/.local/share/steamrt-bypass/_v2-entry-point" "$@"\n' > /home/user/.local/share/steamrt-bypass/pressure-vessel/libexec/steam-runtime-tools-0/srt-client-container && \
+    chmod 0755 /home/user/.local/share/steamrt-bypass/bin/steam-runtime-check-requirements /home/user/.local/share/steamrt-bypass/pressure-vessel/bin/steam-runtime-check-requirements /home/user/.local/share/steamrt-bypass/pressure-vessel/libexec/steam-runtime-tools-0/srt-client-container && \
+    printf '#!/bin/bash\nwhile [ "$#" -gt 0 ]; do case "$1" in --) shift; break;; --*) shift;; *) break;; esac; done\nexec "$@"\n' > /home/user/.local/share/steamrt-bypass/pressure-vessel/bin/pressure-vessel-unruntime && \
+    chmod 0755 /home/user/.local/share/steamrt-bypass/pressure-vessel/bin/pressure-vessel-unruntime && \
+    printf '#!/bin/sh\nexport DISPLAY="${DISPLAY:-:21}"\nexport XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"\n[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ] && export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"\nexec xfce4-panel --plugin-event=shopno-menu:popup:bool:true "$@"\n' > /usr/local/bin/xfce4-popup-shopno-menu && \
+    chmod 0755 /usr/local/bin/xfce4-popup-shopno-menu && \
     touch /home/user/.steam/debian-installation/.cef-enable-remote-debugging
 
 # 7. Compilar shims NVENC (0x201/0x214/0x215) e libXrandr.so.2 dinamico (1080p/4k)

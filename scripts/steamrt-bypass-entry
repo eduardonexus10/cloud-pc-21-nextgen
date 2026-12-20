@@ -1,5 +1,5 @@
 #!/bin/bash
-# steamrt-bypass/_v2-entry-point — Contorna pressure-vessel/bwrap em container Docker
+# steamrt-bypass/_v2-entry-point — Contorna pressure-vessel/bwrap em container Docker (SteamRT3 + steamrt64)
 # >>> MOONLIGHT_GAMEPAD_V2 >>>
 export SDL_JOYSTICK_DISABLE_UDEV=1
 export SDL_HIDAPI_JOYSTICK_DISABLE_UDEV=1
@@ -25,7 +25,10 @@ fi
 
 STEAM_DIR="$HOME/.steam/debian-installation"
 [ -d "$STEAM_DIR" ] || STEAM_DIR="$HOME/.local/share/Steam"
-export LD_LIBRARY_PATH="${STEAM_DIR}/ubuntu12_64:${STEAM_DIR}/ubuntu12_32:${LD_LIBRARY_PATH:-}"
+EXTRA_LP="${STEAM_DIR}/steamrt64:${STEAM_DIR}/linux64:${STEAM_DIR}/ubuntu12_64:${STEAM_DIR}/ubuntu12_32"
+export LD_LIBRARY_PATH="${EXTRA_LP}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# Descarta opcoes do pressure-vessel (--pv-option=... ate --)
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;

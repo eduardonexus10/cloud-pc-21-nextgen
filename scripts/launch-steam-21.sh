@@ -59,6 +59,19 @@ export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 mkdir -p "$HOME/.cache/nv-shaders" "$HOME/.cache/dxvk" "$HOME/.cache/vkd3d"
 
 STEAM_SH="/home/user/.steam/debian-installation/steam.sh"
+
+if [ ! -x "$STEAM_SH" ] && [ -f /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz ]; then
+    mkdir -p /home/user/.steam/debian-installation
+    tar --skip-old-files -xJf /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz -C /home/user/.steam/debian-installation
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/steam
+    ln -sfn /home/user/.steam/debian-installation /home/user/.steam/root
+    ln -sfn /home/user/.steam/debian-installation/ubuntu12_32 /home/user/.steam/bin32
+    ln -sfn /home/user/.steam/bin32 /home/user/.steam/bin
+    ln -sfn /home/user/.steam/debian-installation/linux32 /home/user/.steam/sdk32
+    ln -sfn /home/user/.steam/debian-installation/linux64 /home/user/.steam/sdk64
+    chmod +x "$STEAM_SH" 2>/dev/null || true
+fi
+
 if [ ! -x "$STEAM_SH" ]; then
     echo "ERRO: $STEAM_SH não encontrado ou não executável." >&2
     command -v zenity >/dev/null 2>&1 && zenity --error --width=460 \
@@ -72,8 +85,6 @@ patch_steam_container_compat() {
     local targets=(
         "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-check-requirements"
         "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/i386/usr/bin/steam-runtime-check-requirements"
-        "/home/user/.steam/debian-installation/steamrt64/pv-runtime/steam-runtime-steamrt/bin/steam-runtime-check-requirements"
-        "/home/user/.steam/debian-installation/steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/bin/steam-runtime-check-requirements"
         /home/user/.steam/debian-installation/steamapps/common/SteamLinuxRuntime*/pressure-vessel/bin/steam-runtime-check-requirements
     )
     for f in "${targets[@]}"; do
@@ -103,7 +114,8 @@ EOF
 
 patch_steam_container_compat
 (
-    for _ in $(seq 1 30); do
+    for _ in $(seq 1 180); do
+        pgrep -u "$(id -u)" -x steamwebhelper >/dev/null 2>&1 && break
         patch_steam_container_compat
         for p in $(pgrep -x steamwebhelper 2>/dev/null); do
             renice -n 15 -p "$p" >/dev/null 2>&1 || true
@@ -118,9 +130,12 @@ if ! pgrep -u "$(id -u)" -f '/(ubuntu12_32|steamrt64)/steam([[:space:]]|$)' >/de
 fi
 rm -f /home/user/.steam/debian-installation/.crash
 
-# Garante Lumen ativo junto com a Steam em 2 cliques
-if ! pgrep -u "$(id -u)" -x lumen >/dev/null 2>&1 && [ -x /home/user/.local/share/Lumen/lumen ]; then
-    nohup /home/user/.local/share/Lumen/lumen >/home/user/lumen.log 2>&1 </dev/null &
+# Garante Lumen ativo com LUMEN_LUA_DIR/LUMEN_BACKEND_DIR (fallback; SLSsteam/path/steam também gerencia)
+if [ ! -x /home/user/.local/share/SLSsteam/path/steam ] && ! pgrep -u "$(id -u)" -x lumen >/dev/null 2>&1 && [ -x /home/user/.local/share/Lumen/lumen ]; then
+    env -u LD_AUDIT -u LD_PRELOAD -u LD_LIBRARY_PATH \
+        LUMEN_BACKEND_DIR="/home/user/.local/share/Lumen/luatools/backend" \
+        LUMEN_LUA_DIR="/home/user/.local/share/Lumen/lua" \
+        setsid /home/user/.local/share/Lumen/lumen >/home/user/lumen.log 2>&1 </dev/null &
     sleep 0.5
 fi
 
