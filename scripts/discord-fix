@@ -74,5 +74,10 @@ if [ -n "${DISCORD_PID:-}" ]; then
   fi
 fi
 
+# Limpa Singleton* orfaos quando nenhum processo Discord estiver rodando
+if [ -z "${DISCORD_PID:-}" ]; then
+  rm -f "$HOME/.config/discord/SingletonLock" "$HOME/.config/discord/SingletonSocket" "$HOME/.config/discord/SingletonCookie"
+fi
+
 # Container sem SUID sandbox: passa --no-sandbox e limita threads de rasterizacao
-exec /usr/share/discord/discord --no-sandbox --disable-dev-shm-usage --num-raster-threads=1 "$@"
+exec /usr/share/discord/discord --no-sandbox --password-store=basic --disable-dev-shm-usage --num-raster-threads=1 "$@"

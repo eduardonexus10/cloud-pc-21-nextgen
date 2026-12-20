@@ -1,12 +1,63 @@
 #!/bin/bash
-# chrome-fix — Wrapper Chrome na :21 com ANGLE/OpenGL e --no-zygote (economia de pids.max)
 export DISPLAY="${DISPLAY:-:21}"
-export XAUTHORITY=/dev/null
 export LANG=pt_BR.UTF-8
-unset KDE_FULL_SESSION SESSION_MANAGER
+export LANGUAGE=pt_BR:pt
+export LC_ALL=pt_BR.UTF-8
+export TZ=America/Sao_Paulo
+export LP_NUM_THREADS=1
+export OMP_NUM_THREADS=1
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
+fi
+export XDG_CURRENT_DESKTOP=XFCE
+export XDG_SESSION_DESKTOP=xfce
+export DESKTOP_SESSION=xfce
+unset KDE_FULL_SESSION KDE_SESSION_VERSION KDE_APPLICATIONS_AS_SCOPE
+
+[ -f "$HOME/.config/win11-scale.conf" ] && . "$HOME/.config/win11-scale.conf"
+
+# Remove stale Singleton* locks inherited from another host/container or dead process
+CHROME_DIR="$HOME/.config/google-chrome"
+LOCK_LINK="$CHROME_DIR/SingletonLock"
+SOCK_LINK="$CHROME_DIR/SingletonSocket"
+if [ -L "$LOCK_LINK" ]; then
+  target=$(readlink "$LOCK_LINK" 2>/dev/null || true)
+  lock_host="${target%-*}"
+  lock_pid="${target##*-}"
+  cur_host=$(hostname 2>/dev/null || echo "")
+  if [ "$lock_host" != "$cur_host" ] || ! [[ "$lock_pid" =~ ^[0-9]+$ ]] || ! kill -0 "$lock_pid" 2>/dev/null; then
+    if [ -L "$SOCK_LINK" ]; then
+      sock_target=$(readlink "$SOCK_LINK" 2>/dev/null || true)
+      sock_dir=$(dirname "$sock_target" 2>/dev/null || true)
+      case "$sock_dir" in
+        /tmp/com.google.Chrome.*)
+          rm -rf "$sock_dir"
+          ;;
+      esac
+    fi
+    rm -f "$CHROME_DIR/SingletonLock" \
+          "$CHROME_DIR/SingletonSocket" \
+          "$CHROME_DIR/SingletonCookie"
+  fi
+fi
+
+EXTRA_FLAGS=()
+# Only disable /dev/shm when it is missing or smaller than 512 MB (524288 KB)
+SHM_AVAIL_KB=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+SHM_TOTAL_KB=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $2}')
+if ! [[ "${SHM_TOTAL_KB:-0}" =~ ^[0-9]+$ ]] || [ "${SHM_TOTAL_KB:-0}" -lt 524288 ] || [ "${SHM_AVAIL_KB:-0}" -lt 524288 ]; then
+  EXTRA_FLAGS+=(--disable-dev-shm-usage)
+fi
+
 exec /opt/google/chrome/chrome \
-  --no-sandbox --disable-dev-shm-usage --password-store=basic \
-  --use-gl=angle --use-angle=gl --ignore-gpu-blocklist \
-  --no-zygote --disable-site-isolation-trials \
-  --renderer-process-limit=6 --process-per-site --num-raster-threads=1 \
-  --disable-features=SpareRendererForSitePerProcess "$@"
+  --no-sandbox \
+  --password-store=basic \
+  --ignore-gpu-blocklist \
+  --renderer-process-limit=8 \
+  --num-raster-threads=2 \
+  --force-device-scale-factor="${CHROME_SCALE:-1.20}" \
+  --disable-background-networking \
+  --disable-domain-reliability \
+  "${EXTRA_FLAGS[@]}" \
+  "$@"

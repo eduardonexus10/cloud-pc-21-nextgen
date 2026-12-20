@@ -128,7 +128,12 @@ COPY entrypoint-cloud21.sh /usr/local/bin/entrypoint-cloud21.sh
 COPY sync-saves-imortais.sh /usr/local/bin/sync-saves-imortais.sh
 
 RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
+    ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome-stable && \
     ln -sf /usr/local/bin/discord-fix /usr/local/bin/discord && \
+    ln -sf /home/user/launch-steam-21.sh /usr/local/bin/steam && \
+    ([ -f /usr/share/applications/google-chrome.desktop ] && sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env DISPLAY=:21 /usr/local/bin/chrome-fix|g' /usr/share/applications/google-chrome.desktop || true) && \
+    ([ -f /usr/share/applications/discord.desktop ] && sed -i 's|^Exec=/usr/bin/discord.*|Exec=env DISPLAY=:21 /usr/local/bin/discord-fix %U|g' /usr/share/applications/discord.desktop || true) && \
+    ([ -f /usr/share/applications/steam.desktop ] && sed -i 's|^Exec=/home/user/\.local/share/SLSsteam/path/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g; s|^Exec=/usr/bin/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g' /usr/share/applications/steam.desktop || true) && \
     ([ -x /usr/local/bin/supervisord ] && [ ! -e /usr/bin/supervisord ] && ln -sf /usr/local/bin/supervisord /usr/bin/supervisord || true) && \
     printf '#!/bin/bash\n/usr/local/bin/cloudpc-autoboot.sh >> /var/log/cloudpc-autoboot.log 2>&1\n' > /root/onstart.sh && \
     printf '[program:x-server-21]\ncommand=/usr/local/bin/start-xorg-21.sh\nautorestart=true\npriority=20\nstdout_logfile=/var/log/supervisor/x-server-21.log\nstderr_logfile=/var/log/supervisor/x-server-21.err\n' > /etc/supervisor/conf.d/x-server-21.conf && \

@@ -118,6 +118,12 @@ if ! pgrep -u "$(id -u)" -f '/(ubuntu12_32|steamrt64)/steam([[:space:]]|$)' >/de
 fi
 rm -f /home/user/.steam/debian-installation/.crash
 
+# Garante Lumen ativo junto com a Steam em 2 cliques
+if ! pgrep -u "$(id -u)" -x lumen >/dev/null 2>&1 && [ -x /home/user/.local/share/Lumen/lumen ]; then
+    nohup /home/user/.local/share/Lumen/lumen >/home/user/lumen.log 2>&1 </dev/null &
+    sleep 0.5
+fi
+
 SLS_WRAPPER="/home/user/.local/share/SLSsteam/path/steam"
 if [ -x "$SLS_WRAPPER" ]; then
     export SLSM_STEAM_BIN="$STEAM_SH"
