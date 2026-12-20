@@ -23,33 +23,127 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
-# Elden Ring - Seamless Co-op na tela :21 (RTX 5060 Ti + GE-Proton + MangoHud)
+# Elden Ring - Seamless Co-op na tela :21 (Auto-curavel + Steam limpa Spacewar 480 + GE-Proton11-19 + MangoHud)
 export DISPLAY=:21
 export XDG_RUNTIME_DIR=/run/user/1001
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket"
 export PULSE_SERVER=unix:/run/user/1001/pulse/native
 export LANG=pt_BR.UTF-8
 export LANGUAGE=pt_BR:pt:en
 
-# 1. Garante pastas de cache de shaders (10 GB)
-mkdir -p /home/user/.cache/nv-shaders /home/user/.cache/dxvk /home/user/.cache/vkd3d
+GAME_DIR="/home/user/.steam/debian-installation/steamapps/common/ELDEN RING/Game"
+KIT_DIR="/home/user/.local/share/eldenring-coop-kit"
+PROTON="/home/user/.local/share/Steam/compatibilitytools.d/GE-Proton11-19-x86_64/proton"
 
-# 2. Garante que a Steam está aberta na tela :21 (necessária para Spacewar / Co-op)
-if ! pgrep -x steam > /dev/null; then
-    nohup /home/user/launch-steam-limpa-coop.sh > /home/user/steam.log 2>&1 </dev/null &
-    for i in $(seq 1 25); do
-        pgrep -x steamwebhelper > /dev/null && break
-        sleep 1
-    done
-    sleep 2
+notify_msg() {
+    local title="$1" body="$2"
+    command -v notify-send >/dev/null 2>&1 && notify-send "$title" "$body" 2>/dev/null || true
+    echo "[$title] $body" >&2
+}
+
+show_error() {
+    local title="$1" body="$2"
+    notify_msg "$title" "$body"
+    if command -v yad >/dev/null 2>&1; then
+        yad --error --width=460 --title="$title" --text="$body" 2>/dev/null || true
+    elif command -v zenity >/dev/null 2>&1; then
+        zenity --error --width=460 --title="$title" --text="$body" 2>/dev/null || true
+    fi
+}
+
+# 0. Checa se o jogo base esta instalado pela Steam
+if [ ! -f "$GAME_DIR/eldenring.exe" ]; then
+    show_error "ELDEN RING não instalado" "Instale o ELDEN RING pela Steam primeiro e depois clique novamente neste atalho (os mods Co-op serão restaurados automaticamente)."
+    exit 1
 fi
 
-# Reduz prioridade de CPU/I/O do steamwebhelper para não competir com o jogo
+# 1. Auto-cura do kit Co-op / ModEngine2 / OnlineFix / MapForGoblins (preserva configs existentes)
+if [ -d "$KIT_DIR" ]; then
+    RESTORED=0
+    for f in modengine2_launcher.exe modengine2.dll lua.dll OnlineFix64.dll OnlineFix.ini steam_appid.txt; do
+        if [ ! -s "$GAME_DIR/$f" ] && [ -f "$KIT_DIR/$f" ]; then
+            cp -a "$KIT_DIR/$f" "$GAME_DIR/$f"
+            RESTORED=1
+        fi
+    done
+    # Nunca sobrescreve config_eldenring.toml ou ersc_settings.ini se ja existirem
+    if [ ! -s "$GAME_DIR/config_eldenring.toml" ] && [ -f "$KIT_DIR/config_eldenring.toml" ]; then
+        cp -a "$KIT_DIR/config_eldenring.toml" "$GAME_DIR/config_eldenring.toml"
+        RESTORED=1
+    fi
+    if [ ! -s "$GAME_DIR/SeamlessCoop/ersc_settings.ini" ] && [ -f "$KIT_DIR/SeamlessCoop/ersc_settings.ini" ]; then
+        mkdir -p "$GAME_DIR/SeamlessCoop"
+        cp -a "$KIT_DIR/SeamlessCoop/ersc_settings.ini" "$GAME_DIR/SeamlessCoop/ersc_settings.ini"
+        RESTORED=1
+    fi
+    if [ ! -s "$GAME_DIR/SeamlessCoop/ersc.dll" ] && [ -f "$KIT_DIR/SeamlessCoop/ersc.dll" ]; then
+        mkdir -p "$GAME_DIR/SeamlessCoop"
+        cp -a "$KIT_DIR/SeamlessCoop/ersc.dll" "$GAME_DIR/SeamlessCoop/ersc.dll"
+        RESTORED=1
+    fi
+    for sub in SeamlessCoop/crashpad SeamlessCoop/locale modengine2/crashpad MapForGoblins mod; do
+        if [ ! -e "$GAME_DIR/$sub" ] && [ -d "$KIT_DIR/$sub" ]; then
+            mkdir -p "$(dirname "$GAME_DIR/$sub")"
+            cp -a "$KIT_DIR/$sub" "$GAME_DIR/$sub"
+            RESTORED=1
+        fi
+    done
+    # Garante demais arquivos de modengine2 sem apagar logs
+    if [ -d "$KIT_DIR/modengine2" ]; then
+        mkdir -p "$GAME_DIR/modengine2/logs"
+        cp -an "$KIT_DIR/modengine2/." "$GAME_DIR/modengine2/" 2>/dev/null || true
+    fi
+    mkdir -p "$GAME_DIR/SeamlessCoop/crashdumps" "$GAME_DIR/modengine2/logs"
+    chmod +x "$GAME_DIR/modengine2_launcher.exe" \
+             "$GAME_DIR/SeamlessCoop/crashpad/crashpad_handler.exe" \
+             "$GAME_DIR/modengine2/crashpad/crashpad_handler.exe" 2>/dev/null || true
+    [ "$RESTORED" -eq 1 ] && notify_msg "ELDEN RING Seamless Co-op" "Arquivos do Co-op/ModEngine2 restaurados automaticamente!"
+fi
+
+# 2. Garante pastas de cache de shaders (10 GB)
+mkdir -p /home/user/.cache/nv-shaders /home/user/.cache/dxvk /home/user/.cache/vkd3d
+
+# 3. Troca automatica para Steam limpa (sem SLSsteam.so) para Spacewar / Co-op
+STEAM_IS_RUNNING=0
+STEAM_HAS_SLS=0
+for sp in $(pgrep -u "$(id -u)" -x steam 2>/dev/null); do
+    STEAM_IS_RUNNING=1
+    if [ -r "/proc/$sp/maps" ] && grep -q "SLSsteam.so" "/proc/$sp/maps" 2>/dev/null; then
+        STEAM_HAS_SLS=1
+    fi
+done
+
+if [ "$STEAM_HAS_SLS" -eq 1 ]; then
+    notify_msg "ELDEN RING Seamless Co-op" "Trocando para Steam limpa (Spacewar 480)..."
+    timeout 8 /home/user/.steam/debian-installation/steam.sh -shutdown >/dev/null 2>&1 || true
+    for _ in $(seq 1 10); do
+        pgrep -u "$(id -u)" -x steam >/dev/null 2>&1 || break
+        sleep 1
+    done
+    pkill -TERM -u "$(id -u)" -x steam 2>/dev/null || true
+    pkill -TERM -u "$(id -u)" -x steamwebhelper 2>/dev/null || true
+    pkill -TERM -u "$(id -u)" -x lumen 2>/dev/null || true
+    sleep 2
+    rm -f /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting
+    STEAM_IS_RUNNING=0
+fi
+
+if [ "$STEAM_IS_RUNNING" -eq 0 ]; then
+    nohup /home/user/launch-steam-limpa-coop.sh > /home/user/steam-coop.log 2>&1 </dev/null &
+    for _ in $(seq 1 30); do
+        pgrep -u "$(id -u)" -x steamwebhelper >/dev/null 2>&1 && break
+        sleep 1
+    done
+    sleep 3
+fi
+
+# Reduz prioridade de CPU/I/O do steamwebhelper para nao competir com o jogo
 for p in $(pgrep -x steamwebhelper 2>/dev/null); do
     renice -n 15 -p "$p" >/dev/null 2>&1 || true
     ionice -c 3 -p "$p" >/dev/null 2>&1 || true
 done
 
-# 3. Aceleração 3D total na RTX 5060 Ti + MangoHud
+# 4. Aceleracao 3D total na GPU NVIDIA + MangoHud
 export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
 export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 export __NV_PRIME_RENDER_OFFLOAD=1
@@ -57,7 +151,7 @@ export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __GL_SYNC_TO_VBLANK=0
 export MANGOHUD=1
 
-# 4. Caches de shader para evitar engasgos
+# 5. Caches de shader para evitar engasgos
 export __GL_SHADER_DISK_CACHE=1
 export __GL_SHADER_DISK_CACHE_SIZE=10737418240
 export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
@@ -67,7 +161,7 @@ export DXVK_STATE_CACHE=1
 export DXVK_STATE_CACHE_PATH="/home/user/.cache/dxvk"
 export VKD3D_SHADER_CACHE_PATH="/home/user/.cache/vkd3d"
 
-# 5. Proton / NVAPI / FSYNC nativo (kernel suporta futex_waitv)
+# 6. Proton / NVAPI / FSYNC nativo (kernel suporta futex_waitv)
 export PROTON_ENABLE_NVAPI=1
 export PROTON_HIDE_NVIDIA_GPU=0
 export PROTON_NVIDIA_LIBS=1
@@ -78,9 +172,6 @@ export WINEDEBUG=-all
 export DXVK_LOG_LEVEL=none
 export VKD3D_DEBUG=none
 export PROTON_LOG=0
-
-GAME_DIR="/home/user/.steam/debian-installation/steamapps/common/ELDEN RING/Game"
-PROTON="/home/user/.local/share/Steam/compatibilitytools.d/GE-Proton11-19-x86_64/proton"
 
 cd "$GAME_DIR" || exit 1
 export SteamAppId="480"
