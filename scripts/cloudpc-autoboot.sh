@@ -2,6 +2,10 @@
 # cloudpc-autoboot.sh — Auto-boot unificado (:21 + dnsmasq + PipeWire + Audio/Mic/8BitDo + Tailscale + Sunshine)
 set -u
 
+mkdir -p /var/lock
+exec 9>/var/lock/cloudpc-autoboot.lock
+flock 9
+
 mkdir -p /var/run /var/log/supervisor /run/user/1001/dbus /tmp/.ICE-unix /dev/input /run/tailscale /var/lib/tailscale /home/user/.config/sunshine /etc/dnsmasq.d
 chown root:root /tmp/.ICE-unix
 chmod 1777 /tmp/.ICE-unix /dev/input
@@ -151,6 +155,26 @@ if ! pgrep -x sunshine >/dev/null 2>&1; then
   if DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
     [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
   fi
+fi
+
+# Garantir xfdesktop rodando no barramento D-Bus real do xfce4-session (icones da Area de Trabalho)
+if ! pgrep -u user -x xfdesktop >/dev/null 2>&1 && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+  REAL_DBUS=$(runuser -u user -- bash -c '
+    p=$(pgrep -u user -x xfce4-session | head -n1 || true)
+    [ -n "$p" ] && [ -r "/proc/$p/environ" ] && tr "\0" "\n" < "/proc/$p/environ" | sed -n "s/^DBUS_SESSION_BUS_ADDRESS=//p" | head -n1
+  ' 2>/dev/null || true)
+  [ -n "$REAL_DBUS" ] || REAL_DBUS="unix:path=/run/user/1001/dbus/session_bus_socket"
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 2 >/dev/null 2>&1 || true
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /desktop-icons/style -s 2 >/dev/null 2>&1 || true
+  nohup runuser -u user -- setsid env \
+    HOME=/home/user USER=user LOGNAME=user \
+    DISPLAY=:21 XAUTHORITY=/dev/null \
+    XDG_RUNTIME_DIR=/run/user/1001 \
+    DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" \
+    PULSE_SERVER=unix:/run/user/1001/pulse/native \
+    LANG=pt_BR.UTF-8 \
+    XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce \
+    bash -c 'exec xfdesktop >/home/user/xfdesktop.log 2>&1' </dev/null &
 fi
 
 # Reaplicar audio 200% apos Sunshine e auto-start idempotente da Steam
