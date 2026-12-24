@@ -20,7 +20,7 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter \
       xfce4-genmon-plugin xfce4-clipman-plugin \
       gnome-text-editor gnome-system-monitor gnome-calculator \
-      libcurl4-openssl-dev libssl-dev \
+      libcurl4-openssl-dev libssl-dev libluajit-5.1-dev pkg-config \
       gtk2-engines-murrine sassc fonts-inter language-pack-pt language-pack-gnome-pt \
       hunspell-pt-br locales tzdata gvfs gvfs-daemons gvfs-backends gvfs-fuse \
       dconf-cli xdg-desktop-portal-gtk picom nemo feh rofi yad papirus-icon-theme \
@@ -207,7 +207,7 @@ RUN set -e; \
 # 8b. Pre-instalar binarios limpos de slsteam-moon (compilado da branch mais nova) + Lumen + LuaTools (0% sessoes/tokens)
 RUN su -s /bin/bash user -c 'export HOME=/home/user USER=user LOGNAME=user LANG=pt_BR.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/home/user/.local/bin"; curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash' </dev/null || true && \
     git clone --depth 1 -b slsteam-moon https://github.com/swwayps/slsteam-moon.git /tmp/slsm && \
-    make -C /tmp/slsm -j"$(nproc)" build && \
+    PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig make -C /tmp/slsm -j"$(nproc)" build && \
     mkdir -p /home/user/.local/share/SLSsteam && \
     install -m 0755 -o user -g root /tmp/slsm/bin/SLSsteam.so /home/user/.local/share/SLSsteam/SLSsteam.so && \
     install -m 0755 -o user -g root /tmp/slsm/bin/pattern-refresh /home/user/.local/share/SLSsteam/pattern-refresh && \
