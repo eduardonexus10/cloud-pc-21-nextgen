@@ -75,8 +75,8 @@ jobs:
           push: true
           provenance: false
           tags: ghcr.io/${{ github.repository_owner }}/cloud-pc-21-nextgen:latest
-          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/cloud-pc-21-nextgen:buildcache
-          cache-to: type=registry,ref=ghcr.io/${{ github.repository_owner }}/cloud-pc-21-nextgen:buildcache,mode=max,image-manifest=true,compression=zstd,compression-level=3
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/cloud-pc-21-nextgen:latest
+          cache-to: type=inline
           outputs: type=registry,compression=zstd,compression-level=3,force-compression=true,oci-mediatypes=true
 
       - name: Verificar manifesto OCI zstd
