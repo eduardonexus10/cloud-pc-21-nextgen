@@ -179,8 +179,12 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
 # 8a. Embutir tema Win11 publico (Fluent-round-Dark, Win11-dark, Fluent cursors, Shopno Menu/QS, wallpaper e XMLs base)
 COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg
 COPY assets/win11-start.svg /home/user/.local/share/icons/win11-start.svg
+COPY assets/win11-taskbar-pill-active.svg /home/user/.local/share/icons/win11-taskbar-pill-active.svg
+COPY assets/win11-taskbar-pill-open.svg /home/user/.local/share/icons/win11-taskbar-pill-open.svg
+COPY assets/docklike-4.rc /home/user/.config/xfce4/panel/docklike-4.rc
 COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
 RUN set -e; \
+    ln -sf /usr/bin/picom /usr/local/bin/picom; \
     curl -fsSL --retry 3 "https://ppa.launchpadcontent.net/xubuntu-dev/extras/ubuntu/pool/main/x/xfce4-docklike-plugin/xfce4-docklike-plugin_0.4.2-0ppa1~bpo24.04_amd64.deb" -o /tmp/docklike.deb; \
     curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-menu-plugin/releases/download/v0.3.0/xfce4-shopno-menu-plugin_0.3.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-menu.deb; \
     curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-quicksettings-plugin/releases/download/v0.6.0/xfce4-shopno-quicksettings-plugin_0.6.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-qs.deb; \

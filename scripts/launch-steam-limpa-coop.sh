@@ -94,6 +94,40 @@ fi
 
 [ -x "$STEAM_SH" ] || STEAM_SH="$(command -v /usr/games/steam || command -v steam)"
 
+patch_steam_container_compat() {
+    local f magic
+    local targets=(
+        "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/amd64/usr/bin/steam-runtime-check-requirements"
+        "/home/user/.steam/debian-installation/ubuntu12_32/steam-runtime/i386/usr/bin/steam-runtime-check-requirements"
+        /home/user/.steam/debian-installation/steamapps/common/SteamLinuxRuntime*/pressure-vessel/bin/steam-runtime-check-requirements
+    )
+    for f in "${targets[@]}"; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        magic=$(head -c 4 "$f" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+        if [ "$magic" = "7f454c46" ]; then
+            [ -e "${f}.orig" ] || cp -a "$f" "${f}.orig" 2>/dev/null || true
+            printf '#!/bin/sh\nexit 0\n' > "$f" 2>/dev/null || true
+            chmod +x "$f" 2>/dev/null || true
+        fi
+    done
+
+    for f in /home/user/.steam/debian-installation/steamapps/common/SteamLinuxRuntime*/_v2-entry-point; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        if ! grep -q "steamrt-bypass" "$f" 2>/dev/null; then
+            [ -e "${f}.orig" ] || cp -a "$f" "${f}.orig" 2>/dev/null || true
+            cat > "$f" 2>/dev/null << 'EOF' || true
+#!/bin/bash
+# Bypass pressure-vessel/bwrap inside Docker/Vast.ai containers (no CLONE_NEWUSER)
+unset PRESSURE_VESSEL_PREFIX
+exec "/home/user/.local/share/steamrt-bypass/pressure-vessel/bin/pressure-vessel-unruntime" "$@"
+EOF
+            chmod +x "$f" 2>/dev/null || true
+        fi
+    done
+}
+
+patch_steam_container_compat
+
 exec "$STEAM_SH" \
   -cef-disable-gpu -cef-disable-gpu-sandbox -cef-disable-sandbox \
   -cef-disable-seccomp-sandbox -no-cef-sandbox \

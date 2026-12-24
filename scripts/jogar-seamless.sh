@@ -151,7 +151,7 @@ fi
 
 if [ "$STEAM_IS_RUNNING" -eq 0 ]; then
     PREV_OK=$(grep -c "RecvMsgClientLogOnResponse() : .* 'OK'" "$CONN_LOG" 2>/dev/null || true); PREV_OK=${PREV_OK:-0}
-    nohup /home/user/launch-steam-limpa-coop.sh > /home/user/steam-coop.log 2>&1 </dev/null &
+    nohup /home/user/launch-steam-limpa-coop.sh > /home/user/steam-coop.log 2>&1 </dev/null 9>&- &
     WEB_UP=0
     for _ in $(seq 1 45); do
         [ "$WEB_UP" -eq 0 ] && pgrep -u "$(id -u)" -x steamwebhelper >/dev/null 2>&1 && WEB_UP=1

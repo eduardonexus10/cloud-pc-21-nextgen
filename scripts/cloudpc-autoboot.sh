@@ -5,8 +5,6 @@ set -u
 mkdir -p /var/lock
 exec 9>/var/lock/cloudpc-autoboot.lock
 flock -n 9 || exit 0
-# Helper para nao vazar FD 9 aos daemons filhos (sunshine, steam, xfdesktop, mic-bridge)
-run_detached_unlock() { "$@" 9>&-; }
 
 mkdir -p /var/run /var/log/supervisor /run/user/1001/dbus /tmp/.ICE-unix /dev/input /run/tailscale /var/lib/tailscale /home/user/.config/sunshine /etc/dnsmasq.d
 chown root:root /tmp/.ICE-unix
@@ -75,7 +73,7 @@ if ! supervisorctl status >/dev/null 2>&1; then
       sleep 1
     done
     rm -f /var/run/supervisor.sock
-    "$SUP_BIN" -c /etc/supervisor/supervisord.conf 9>&-
+    "$SUP_BIN" -c /etc/supervisor/supervisord.conf </dev/null 9>&-
     sleep 3
   fi
 fi
@@ -118,7 +116,7 @@ if [ -n "${TAILSCALE_AUTHKEY:-}" ] && command -v tailscale >/dev/null 2>&1; then
   done
   tailscale --socket=/run/tailscale/tailscaled.sock up \
     --authkey="${TAILSCALE_AUTHKEY}" \
-    --hostname="${TAILSCALE_HOSTNAME:-cloud-pc-21}" >/var/log/tailscale-up.log 2>&1 || true
+    --hostname="${TAILSCALE_HOSTNAME:-cloud-pc-21}" >/var/log/tailscale-up.log 2>&1 9>&- || true
 fi
 
 # Config padrao do Sunshine caso cofre pessoal ainda nao tenha sido enviado
@@ -204,7 +202,8 @@ if [ -x /usr/local/bin/ensure-nvidia-wine-ngx.sh ]; then
   nohup /usr/local/bin/ensure-nvidia-wine-ngx.sh >/var/log/nvngx-setup.log 2>&1 </dev/null 9>&- &
 fi
 
-if [ -s /home/user/.steam/debian-installation/local.vdf ] && \
+if [ "${SKIP_STEAM_START:-0}" != "1" ] && \
+   [ -s /home/user/.steam/debian-installation/local.vdf ] && \
    [ -s /home/user/.steam/debian-installation/config/loginusers.vdf ] && \
    [ -x /home/user/launch-steam-21.sh ] && \
    DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
