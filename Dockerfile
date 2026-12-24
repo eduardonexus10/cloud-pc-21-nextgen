@@ -6,7 +6,8 @@ FROM vastai/linux-desktop:cuda-12.9-ubuntu24.04-2026-10-23
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=pt_BR.UTF-8 \
     LC_ALL=pt_BR.UTF-8 \
-    TZ=America/Sao_Paulo
+    TZ=America/Sao_Paulo \
+    NVIDIA_DRIVER_CAPABILITIES=all
 
 # 1. APT IPv4 rapido + pacotes base, i386, XFCE4/Win11, Nemo, picom, dnsmasq, PipeWire, age, sqlite3
 RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::https::Timeout "15";\nAcquire::Retries "2";\n' > /etc/apt/apt.conf.d/99-fast-ipv4 && \
@@ -124,65 +125,7 @@ RUN mkdir -p /usr/local/lib/sunshine_libs /usr/local/src/moonlight-gamepad && \
     gcc -shared -fPIC -O2 /usr/local/lib/sunshine_libs/xrandr_shim.c -o /usr/local/lib/sunshine_libs/libXrandr.so.2 -ldl -lX11 -pthread && \
     ln -sf /usr/local/lib/sunshine_libs/libXrandr.so.2 /usr/local/lib/sunshine_libs/libXrandr.so
 
-# 8. Copiar scripts publicos limpos (0% segredos) e configurar supervisor/cron/onstart
-COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
-COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
-COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
-COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
-COPY scripts/ensure-nvidia-wine-ngx.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh
-COPY scripts/mic-bridge-vm.py /usr/local/bin/mic-bridge-vm.py
-COPY scripts/garantir-audio-e-controle.sh /usr/local/bin/garantir-audio-e-controle.sh
-COPY scripts/cloudpc-autoboot.sh /usr/local/bin/cloudpc-autoboot.sh
-COPY scripts/sunshine-watchdog.sh /usr/local/bin/sunshine-watchdog.sh
-COPY scripts/chrome-fix /usr/local/bin/chrome-fix
-COPY scripts/discord-fix /usr/local/bin/discord-fix
-COPY scripts/steam-eldenring-coop-wrap /usr/local/bin/steam-eldenring-coop-wrap
-COPY scripts/religar-sunshine.sh /home/user/religar-sunshine.sh
-COPY scripts/launch-steam-21.sh /home/user/launch-steam-21.sh
-COPY scripts/launch-steam-limpa-coop.sh /home/user/launch-steam-limpa-coop.sh
-COPY scripts/jogar-seamless.sh /home/user/jogar-seamless.sh
-COPY scripts/jogar-eldenring.sh /home/user/jogar-eldenring.sh
-COPY scripts/voltar-steam-slssteam.sh /home/user/voltar-steam-slssteam.sh
-COPY scripts/steamrt-bypass-entry /home/user/.local/share/steamrt-bypass/_v2-entry-point
-COPY supervisor/xfce-21.conf /etc/supervisor/conf.d/xfce-21.conf
-COPY supervisor/xhost-21.conf /etc/supervisor/conf.d/xhost-21.conf
-COPY supervisor/xfce-21-watchdog.conf /etc/supervisor/conf.d/xfce-21-watchdog.conf
-COPY entrypoint-cloud21.sh /usr/local/bin/entrypoint-cloud21.sh
-COPY sync-saves-imortais.sh /usr/local/bin/sync-saves-imortais.sh
-
-RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
-    ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome-stable && \
-    ln -sf /usr/local/bin/discord-fix /usr/local/bin/discord && \
-    ln -sf /home/user/launch-steam-21.sh /usr/local/bin/steam && \
-    ([ -f /usr/share/applications/google-chrome.desktop ] && sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env DISPLAY=:21 /usr/local/bin/chrome-fix|g' /usr/share/applications/google-chrome.desktop || true) && \
-    ([ -f /usr/share/applications/discord.desktop ] && sed -i 's|^Exec=/usr/bin/discord.*|Exec=env DISPLAY=:21 /usr/local/bin/discord-fix %U|g' /usr/share/applications/discord.desktop || true) && \
-    ([ -f /usr/share/applications/steam.desktop ] && sed -i 's|^Exec=/home/user/\.local/share/SLSsteam/path/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g; s|^Exec=/usr/bin/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g' /usr/share/applications/steam.desktop || true) && \
-    ([ -x /usr/local/bin/supervisord ] && [ ! -e /usr/bin/supervisord ] && ln -sf /usr/local/bin/supervisord /usr/bin/supervisord || true) && \
-    printf '#!/bin/bash\n/usr/local/bin/cloudpc-autoboot.sh >> /var/log/cloudpc-autoboot.log 2>&1\n' > /root/onstart.sh && \
-    printf '[program:x-server-21]\ncommand=/usr/local/bin/start-xorg-21.sh\nautorestart=true\npriority=20\nstdout_logfile=/var/log/supervisor/x-server-21.log\nstderr_logfile=/var/log/supervisor/x-server-21.err\n' > /etc/supervisor/conf.d/x-server-21.conf && \
-    printf '[program:dnsmasq]\ncommand=/usr/sbin/dnsmasq -k --conf-dir=/etc/dnsmasq.d,*.conf\nautostart=true\nautorestart=true\npriority=10\nstdout_logfile=/var/log/supervisor/dnsmasq.log\nstderr_logfile=/var/log/supervisor/dnsmasq.err\n' > /etc/supervisor/conf.d/dnsmasq.conf && \
-    printf '[program:tailscaled]\ncommand=/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --tun=userspace-networking\nautostart=true\nautorestart=true\npriority=15\nstdout_logfile=/var/log/tailscaled.log\nredirect_stderr=true\n' > /etc/supervisor/conf.d/tailscaled.conf && \
-    printf '* * * * * root /usr/local/bin/sunshine-watchdog.sh\n' > /etc/cron.d/sunshine-watchdog && \
-    printf '*/5 * * * * root /usr/local/bin/fix-luatools-hosts.sh >/dev/null 2>&1\n' > /etc/cron.d/fix-luatools-hosts && \
-    printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
-    chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
-    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
-      /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh /usr/local/bin/mic-bridge-vm.py \
-      /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
-      /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
-      /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
-      /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
-      /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/jogar-eldenring.sh /home/user/voltar-steam-slssteam.sh \
-      /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
-    chown -Rh user:root /home/user
-
-# 8a. Embutir tema Win11 publico (Fluent-round-Dark, Win11-dark, Fluent cursors, Shopno Menu/QS, wallpaper e XMLs base)
-COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg
-COPY assets/win11-start.svg /home/user/.local/share/icons/win11-start.svg
-COPY assets/win11-taskbar-pill-active.svg /home/user/.local/share/icons/win11-taskbar-pill-active.svg
-COPY assets/win11-taskbar-pill-open.svg /home/user/.local/share/icons/win11-taskbar-pill-open.svg
-COPY assets/docklike-4.rc /home/user/.config/xfce4/panel/docklike-4.rc
-COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
+# 8a. Embutir tema Win11 publico (Fluent-round-Dark, Win11-dark, Fluent cursors, Shopno Menu/QS)
 RUN set -e; \
     ln -sf /usr/bin/picom /usr/local/bin/picom; \
     curl -fsSL --retry 3 "https://ppa.launchpadcontent.net/xubuntu-dev/extras/ubuntu/pool/main/x/xfce4-docklike-plugin/xfce4-docklike-plugin_0.4.2-0ppa1~bpo24.04_amd64.deb" -o /tmp/docklike.deb; \
@@ -202,11 +145,9 @@ RUN set -e; \
     cp -r /tmp/fluent-cur/cursors/dist /usr/share/icons/Fluent-cursors; \
     cp -r /tmp/fluent-cur/cursors/dist-dark /usr/share/icons/Fluent-dark-cursors; \
     rm -rf /tmp/fluent-cur; \
-    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/Pictures/Wallpapers /home/user/.local/share/icons; \
     test -d /usr/share/themes/Fluent-round-Dark; \
     test -d /usr/share/icons/Win11-dark; \
-    test -d /usr/share/icons/Fluent-dark-cursors; \
-    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4
+    test -d /usr/share/icons/Fluent-dark-cursors
 
 # 8b. Pre-instalar binarios limpos de slsteam-moon (compilado da branch mais nova) + Lumen + LuaTools (0% sessoes/tokens)
 RUN su -s /bin/bash user -c 'export HOME=/home/user USER=user LOGNAME=user LANG=pt_BR.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/home/user/.local/bin"; curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash' </dev/null || true && \
@@ -264,6 +205,65 @@ COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
 RUN gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst && \
     gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/virtual_gamepad_evdev.c -o /usr/local/lib/virtual_gamepad_evdev.so -ldl && \
     chmod 0755 /usr/local/lib/uinput_xtest_shim.so /usr/local/lib/virtual_gamepad_evdev.so
+
+# 10. Camada leve final (assets + scripts + supervisor + crons) — edicoes aqui rebuildam em ~1-2 min com Buildx cache!
+COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg
+COPY assets/win11-start.svg /home/user/.local/share/icons/win11-start.svg
+COPY assets/win11-taskbar-pill-active.svg /home/user/.local/share/icons/win11-taskbar-pill-active.svg
+COPY assets/win11-taskbar-pill-open.svg /home/user/.local/share/icons/win11-taskbar-pill-open.svg
+COPY assets/docklike-4.rc /home/user/.config/xfce4/panel/docklike-4.rc
+COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
+COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
+COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
+COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
+COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
+COPY scripts/ensure-nvidia-wine-ngx.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh
+COPY scripts/mic-bridge-vm.py /usr/local/bin/mic-bridge-vm.py
+COPY scripts/garantir-audio-e-controle.sh /usr/local/bin/garantir-audio-e-controle.sh
+COPY scripts/cloudpc-autoboot.sh /usr/local/bin/cloudpc-autoboot.sh
+COPY scripts/sunshine-watchdog.sh /usr/local/bin/sunshine-watchdog.sh
+COPY scripts/chrome-fix /usr/local/bin/chrome-fix
+COPY scripts/discord-fix /usr/local/bin/discord-fix
+COPY scripts/steam-eldenring-coop-wrap /usr/local/bin/steam-eldenring-coop-wrap
+COPY scripts/religar-sunshine.sh /home/user/religar-sunshine.sh
+COPY scripts/launch-steam-21.sh /home/user/launch-steam-21.sh
+COPY scripts/launch-steam-limpa-coop.sh /home/user/launch-steam-limpa-coop.sh
+COPY scripts/jogar-seamless.sh /home/user/jogar-seamless.sh
+COPY scripts/jogar-eldenring.sh /home/user/jogar-eldenring.sh
+COPY scripts/voltar-steam-slssteam.sh /home/user/voltar-steam-slssteam.sh
+COPY scripts/steamrt-bypass-entry /home/user/.local/share/steamrt-bypass/_v2-entry-point
+COPY supervisor/xfce-21.conf /etc/supervisor/conf.d/xfce-21.conf
+COPY supervisor/xhost-21.conf /etc/supervisor/conf.d/xhost-21.conf
+COPY supervisor/xfce-21-watchdog.conf /etc/supervisor/conf.d/xfce-21-watchdog.conf
+COPY entrypoint-cloud21.sh /usr/local/bin/entrypoint-cloud21.sh
+COPY sync-saves-imortais.sh /usr/local/bin/sync-saves-imortais.sh
+
+RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
+    ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome-stable && \
+    ln -sf /usr/local/bin/discord-fix /usr/local/bin/discord && \
+    ln -sf /home/user/launch-steam-21.sh /usr/local/bin/steam && \
+    ([ -f /usr/share/applications/google-chrome.desktop ] && sed -i 's|^Exec=/usr/bin/google-chrome-stable|Exec=env DISPLAY=:21 /usr/local/bin/chrome-fix|g' /usr/share/applications/google-chrome.desktop || true) && \
+    ([ -f /usr/share/applications/discord.desktop ] && sed -i 's|^Exec=/usr/bin/discord.*|Exec=env DISPLAY=:21 /usr/local/bin/discord-fix %U|g' /usr/share/applications/discord.desktop || true) && \
+    ([ -f /usr/share/applications/steam.desktop ] && sed -i 's|^Exec=/home/user/\.local/share/SLSsteam/path/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g; s|^Exec=/usr/bin/steam|Exec=env DISPLAY=:21 /home/user/launch-steam-21.sh|g' /usr/share/applications/steam.desktop || true) && \
+    ([ -x /usr/local/bin/supervisord ] && [ ! -e /usr/bin/supervisord ] && ln -sf /usr/local/bin/supervisord /usr/bin/supervisord || true) && \
+    printf '#!/bin/bash\n/usr/local/bin/cloudpc-autoboot.sh >> /var/log/cloudpc-autoboot.log 2>&1\n' > /root/onstart.sh && \
+    printf '[program:x-server-21]\ncommand=/usr/local/bin/start-xorg-21.sh\nautorestart=true\npriority=20\nstdout_logfile=/var/log/supervisor/x-server-21.log\nstderr_logfile=/var/log/supervisor/x-server-21.err\n' > /etc/supervisor/conf.d/x-server-21.conf && \
+    printf '[program:dnsmasq]\ncommand=/usr/sbin/dnsmasq -k --conf-dir=/etc/dnsmasq.d,*.conf\nautostart=true\nautorestart=true\npriority=10\nstdout_logfile=/var/log/supervisor/dnsmasq.log\nstderr_logfile=/var/log/supervisor/dnsmasq.err\n' > /etc/supervisor/conf.d/dnsmasq.conf && \
+    printf '[program:tailscaled]\ncommand=/usr/sbin/tailscaled --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --tun=userspace-networking\nautostart=true\nautorestart=true\npriority=15\nstdout_logfile=/var/log/tailscaled.log\nredirect_stderr=true\n' > /etc/supervisor/conf.d/tailscaled.conf && \
+    printf '* * * * * root /usr/local/bin/sunshine-watchdog.sh\n' > /etc/cron.d/sunshine-watchdog && \
+    printf '*/5 * * * * root /usr/local/bin/fix-luatools-hosts.sh >/dev/null 2>&1\n' > /etc/cron.d/fix-luatools-hosts && \
+    printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
+    chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
+    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
+      /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh /usr/local/bin/mic-bridge-vm.py \
+      /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
+      /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
+      /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
+      /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
+      /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/jogar-eldenring.sh /home/user/voltar-steam-slssteam.sh \
+      /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
+    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/Pictures/Wallpapers /home/user/.local/share/icons && \
+    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4 /home/user/*.sh /home/user/.local/share/steamrt-bypass
 
 EXPOSE 22/tcp 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 41641/udp
 ENTRYPOINT ["/usr/local/bin/entrypoint-cloud21.sh"]

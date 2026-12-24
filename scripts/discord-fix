@@ -51,8 +51,7 @@ DISCORD_PID=$(ps -u "$(id -u)" -ww -eo pid=,args= | awk '/\.config\/discord\/.*\
 if [ -n "${DISCORD_PID:-}" ]; then
   MAIN_WIN=$(find_main_discord_window "$DISCORD_PID")
   if [ -n "${MAIN_WIN:-}" ]; then
-    dbus-send --session --dest="org.freedesktop.StatusNotifierItem-${DISCORD_PID}-1" --type=method_call --print-reply /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0 >/dev/null 2>&1 || \
-      dbus-send --session --dest="org.freedesktop.StatusNotifierItem-${DISCORD_PID}-1" --type=method_call --print-reply /StatusNotifierItem org.freedesktop.StatusNotifierItem.Activate int32:0 int32:0 >/dev/null 2>&1 || true
+    dbus-send --session --dest="org.freedesktop.StatusNotifierItem-${DISCORD_PID}-1" --type=method_call --print-reply /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0 >/dev/null 2>&1 || true
     sleep 0.25
     if ! is_window_viewable "$MAIN_WIN"; then
       xdotool windowmap "$MAIN_WIN" >/dev/null 2>&1 || true
@@ -80,4 +79,12 @@ if [ -z "${DISCORD_PID:-}" ]; then
 fi
 
 # Container sem SUID sandbox: passa --no-sandbox e limita threads de rasterizacao
-exec /usr/share/discord/discord --no-sandbox --password-store=basic --disable-dev-shm-usage --num-raster-threads=1 "$@"
+EXTRA_FLAGS=()
+# So desabilita /dev/shm se estiver ausente ou menor que 512 MB (524288 KB)
+SHM_AVAIL_KB=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
+SHM_TOTAL_KB=$(df -Pk /dev/shm 2>/dev/null | awk 'NR==2 {print $2}')
+if ! [[ "${SHM_TOTAL_KB:-0}" =~ ^[0-9]+$ ]] || [ "${SHM_TOTAL_KB:-0}" -lt 524288 ] || [ "${SHM_AVAIL_KB:-0}" -lt 524288 ]; then
+  EXTRA_FLAGS+=(--disable-dev-shm-usage)
+fi
+
+exec /usr/share/discord/discord --no-sandbox --password-store=basic --num-raster-threads=1 "${EXTRA_FLAGS[@]}" "$@"

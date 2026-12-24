@@ -49,14 +49,14 @@ PY
   chown "${USER_NAME}:root" "$SUN_CONF" 2>/dev/null || true
 fi
 
-# Configuracao PipeWire quantum fixo 480/48000
+# Configuracao PipeWire quantum dinamico 480 (min 256 / max 1024 contra XRUN em picos de CPU)
 cat > "${PW_CONF_DIR}/10-quantum-480.conf" <<'EOF'
 context.properties = {
   default.clock.rate = 48000
   default.clock.allowed-rates = [ 48000 ]
   default.clock.quantum = 480
-  default.clock.min-quantum = 480
-  default.clock.max-quantum = 480
+  default.clock.min-quantum = 256
+  default.clock.max-quantum = 1024
 }
 EOF
 chown "${USER_NAME}:root" "${PW_CONF_DIR}/10-quantum-480.conf" 2>/dev/null || true
@@ -66,7 +66,7 @@ run_pw() {
 }
 
 if run_pw pactl info >/dev/null 2>&1; then
-  run_pw pw-metadata -n settings 0 clock.force-quantum 480 >/dev/null 2>&1 || true
+  run_pw pw-metadata -n settings 0 clock.force-quantum 0 >/dev/null 2>&1 || true
 
   # Descarrega sinks surround problemáticos
   for mod_id in $(run_pw pactl list short modules | awk '/sink-sunshine-surround(51|71)/ {print $1}'); do

@@ -21,7 +21,7 @@
 
 #include "mgp_proto.h"
 
-#define MAX_VFD 4096
+#define MAX_VFD 65536
 
 typedef int (*open_fn)(const char *, int, ...);
 typedef int (*openat_fn)(int, const char *, int, ...);

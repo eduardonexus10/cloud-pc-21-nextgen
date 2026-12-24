@@ -39,6 +39,13 @@ XRRScreenResources* XRRGetScreenResources(Display *dpy, Window w) {
     r->modes[0].id = 1003;
     r->modes[0].width = rw;
     r->modes[0].height = rh;
+    r->modes[0].dotClock = (unsigned long)rw * (unsigned long)rh * 60UL;
+    r->modes[0].hSyncStart = rw;
+    r->modes[0].hSyncEnd = rw;
+    r->modes[0].hTotal = rw;
+    r->modes[0].vSyncStart = rh;
+    r->modes[0].vSyncEnd = rh;
+    r->modes[0].vTotal = rh;
     r->modes[0].name = strdup(rn);
     r->modes[0].nameLength = (int)strlen(rn);
     return r;

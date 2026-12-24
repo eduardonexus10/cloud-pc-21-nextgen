@@ -14,11 +14,28 @@ else
   VIRT_RES="1920 1080"
 fi
 
-BUS_HEX="$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader | head -n1 | cut -d: -f2-)"
-B=$((16#${BUS_HEX%%:*}))
-REST="${BUS_HEX#*:}"
-D=$((16#${REST%%.*}))
-F=$((16#${REST#*.}))
+RAW_PCI=""
+for _ in $(seq 1 10); do
+  RAW_PCI="$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader 2>/dev/null | head -n1 | tr -d '[:space:]' || true)"
+  [ -n "$RAW_PCI" ] && break
+  sleep 1
+done
+[ -n "$RAW_PCI" ] || { echo "ERRO: nvidia-smi nao retornou pci.bus_id" >&2; exit 1; }
+DOM_HEX="${RAW_PCI%%:*}"
+REST1="${RAW_PCI#*:}"
+BUS_HEX="${REST1%%:*}"
+REST2="${REST1#*:}"
+DEV_HEX="${REST2%%.*}"
+FN_HEX="${REST2#*.}"
+DOM=$((16#${DOM_HEX}))
+B=$((16#${BUS_HEX}))
+D=$((16#${DEV_HEX}))
+F=$((16#${FN_HEX}))
+if [ "$DOM" -gt 0 ]; then
+  XORG_BUSID="PCI:${B}@${DOM}:${D}:${F}"
+else
+  XORG_BUSID="PCI:${B}:${D}:${F}"
+fi
 
 cat > /etc/X11/xorg-21.conf <<XORG
 Section "ServerLayout"
@@ -35,7 +52,7 @@ EndSection
 Section "Device"
     Identifier "Device0"
     Driver "nvidia"
-    BusID "PCI:${B}:${D}:${F}"
+    BusID "${XORG_BUSID}"
     Option "UseDisplayDevice" "None"
     Option "AllowEmptyInitialConfiguration" "True"
 EndSection
