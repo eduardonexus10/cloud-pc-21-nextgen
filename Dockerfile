@@ -17,7 +17,7 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       gcc make build-essential dbus-x11 ffmpeg dnsmasq \
       xserver-xorg-core x11-xserver-utils x11-utils xdotool wmctrl xinput xclip xcape \
       libx11-dev libxrandr-dev libxtst-dev \
-      xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-docklike-plugin xfce4-notifyd xfce4-screenshooter \
+      xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter \
       xfce4-genmon-plugin xfce4-clipman-plugin \
       gnome-text-editor gnome-system-monitor gnome-calculator \
       libcurl4-openssl-dev libssl-dev \
@@ -181,10 +181,11 @@ COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark
 COPY assets/win11-start.svg /home/user/.local/share/icons/win11-start.svg
 COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
 RUN set -e; \
+    curl -fsSL --retry 3 "https://ppa.launchpadcontent.net/xubuntu-dev/extras/ubuntu/pool/main/x/xfce4-docklike-plugin/xfce4-docklike-plugin_0.4.2-0ppa1~bpo24.04_amd64.deb" -o /tmp/docklike.deb; \
     curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-menu-plugin/releases/download/v0.3.0/xfce4-shopno-menu-plugin_0.3.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-menu.deb; \
     curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-quicksettings-plugin/releases/download/v0.6.0/xfce4-shopno-quicksettings-plugin_0.6.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-qs.deb; \
-    apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/shopno-menu.deb /tmp/shopno-qs.deb; \
-    rm -rf /tmp/shopno-menu.deb /tmp/shopno-qs.deb /var/lib/apt/lists/*; \
+    apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/docklike.deb /tmp/shopno-menu.deb /tmp/shopno-qs.deb; \
+    rm -rf /tmp/docklike.deb /tmp/shopno-menu.deb /tmp/shopno-qs.deb /var/lib/apt/lists/*; \
     git clone --depth 1 https://github.com/vinceliuice/Fluent-gtk-theme.git /tmp/fluent-gtk; \
     bash /tmp/fluent-gtk/install.sh -d /usr/share/themes -t default -c dark --tweaks round; \
     rm -rf /tmp/fluent-gtk; \
