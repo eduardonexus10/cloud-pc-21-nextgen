@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<channel name="xfce4-panel" version="1.0">
+  <property name="configver" type="int" value="2"/>
+  <property name="panels" type="array">
+    <value type="int" value="1"/>
+    <property name="dark-mode" type="bool" value="true"/>
+    <property name="panel-1" type="empty">
+      <property name="position" type="string" value="p=8;x=960;y=1056"/>
+      <property name="position-locked" type="bool" value="true"/>
+      <property name="length" type="uint" value="100"/>
+      <property name="size" type="uint" value="48"/>
+      <property name="icon-size" type="uint" value="26"/>
+      <property name="plugin-ids" type="array">
+        <value type="int" value="2"/>
+        <value type="int" value="3"/>
+        <value type="int" value="4"/>
+        <value type="int" value="5"/>
+        <value type="int" value="7"/>
+        <value type="int" value="8"/>
+        <value type="int" value="9"/>
+        <value type="int" value="10"/>
+      </property>
+    </property>
+  </property>
+  <property name="plugins" type="empty">
+    <property name="plugin-2" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-3" type="string" value="shopno-menu">
+      <property name="button-icon" type="string" value="/home/user/.local/share/icons/win11-start.svg"/>
+      <property name="enable-blur" type="bool" value="true"/>
+      <property name="show-recent" type="bool" value="true"/>
+      <property name="view-mode" type="string" value="category"/>
+      <property name="icon-size" type="string" value="medium"/>
+      <property name="pinned" type="string" value="google-chrome.desktop;antigravity.desktop;nemo.desktop;xfce4-terminal.desktop;steam.desktop;io.github.cboxdoerfer.FSearch.desktop;org.gnome.SystemMonitor.desktop;org.gnome.TextEditor.desktop;org.gnome.Calculator.desktop;xfce-settings-manager.desktop"/>
+      <property name="recent" type="string" value=""/>
+    </property>
+    <property name="plugin-4" type="string" value="docklike"/>
+    <property name="plugin-5" type="string" value="separator">
+      <property name="expand" type="bool" value="true"/>
+      <property name="style" type="uint" value="0"/>
+    </property>
+    <property name="plugin-7" type="string" value="notification-plugin"/>
+    <property name="plugin-8" type="string" value="shopno-quicksettings">
+      <property name="enable-blur" type="bool" value="true"/>
+      <property name="night-light" type="bool" value="false"/>
+      <property name="hidden-tiles" type="string" value="wifi;bluetooth;ethernet"/>
+      <property name="tray-pinned" type="string" value="steam;Antigravity_status_icon_1"/>
+    </property>
+    <property name="plugin-9" type="string" value="clock">
+      <property name="mode" type="uint" value="2"/>
+      <property name="digital-layout" type="uint" value="1"/>
+      <property name="digital-time-format" type="string" value="%H:%M"/>
+      <property name="digital-date-format" type="string" value="%d/%m/%Y"/>
+      <property name="digital-time-font" type="string" value="Inter SemiBold 9.5"/>
+      <property name="digital-date-font" type="string" value="Inter 8.5"/>
+      <property name="tooltip-format" type="string" value="%A, %d de %B de %Y"/>
+    </property>
+    <property name="plugin-10" type="string" value="showdesktop"/>
+    <property name="clipman" type="empty">
+      <property name="settings" type="empty">
+        <property name="history-ignore-primary-clipboard" type="bool" value="true"/>
+        <property name="max-texts-in-history" type="uint" value="50"/>
+        <property name="max-images-in-history" type="uint" value="5"/>
+        <property name="save-on-quit" type="bool" value="true"/>
+      </property>
+      <property name="tweaks" type="empty">
+        <property name="popup-at-pointer" type="bool" value="true"/>
+      </property>
+    </property>
+  </property>
+</channel>

@@ -17,9 +17,10 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       gcc make build-essential dbus-x11 ffmpeg dnsmasq \
       xserver-xorg-core x11-xserver-utils x11-utils xdotool wmctrl xinput xclip xcape \
       libx11-dev libxrandr-dev libxtst-dev \
-      xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-notifyd xfce4-screenshooter \
+      xfce4 xfce4-terminal xfce4-whiskermenu-plugin xfce4-docklike-plugin xfce4-notifyd xfce4-screenshooter \
       xfce4-genmon-plugin xfce4-clipman-plugin \
       gnome-text-editor gnome-system-monitor gnome-calculator \
+      libcurl4-openssl-dev libssl-dev \
       gtk2-engines-murrine sassc fonts-inter language-pack-pt language-pack-gnome-pt \
       hunspell-pt-br locales tzdata gvfs gvfs-daemons gvfs-backends gvfs-fuse \
       dconf-cli xdg-desktop-portal-gtk picom nemo feh rofi yad papirus-icon-theme \
@@ -128,6 +129,7 @@ COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
 COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
 COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
 COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
+COPY scripts/ensure-nvidia-wine-ngx.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh
 COPY scripts/mic-bridge-vm.py /usr/local/bin/mic-bridge-vm.py
 COPY scripts/garantir-audio-e-controle.sh /usr/local/bin/garantir-audio-e-controle.sh
 COPY scripts/cloudpc-autoboot.sh /usr/local/bin/cloudpc-autoboot.sh
@@ -165,7 +167,7 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
     printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
     chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
     chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
-      /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/mic-bridge-vm.py \
+      /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh /usr/local/bin/mic-bridge-vm.py \
       /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
       /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
       /usr/local/bin/entrypoint-cloud21.sh /usr/local/bin/sync-saves-imortais.sh \
@@ -174,8 +176,42 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
     chown -Rh user:root /home/user
 
-# 8b. Pre-instalar binarios limpos de slsteam-moon + Lumen + LuaTools (0% sessoes/tokens)
+# 8a. Embutir tema Win11 publico (Fluent-round-Dark, Win11-dark, Fluent cursors, Shopno Menu/QS, wallpaper e XMLs base)
+COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg
+COPY assets/win11-start.svg /home/user/.local/share/icons/win11-start.svg
+COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
+RUN set -e; \
+    curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-menu-plugin/releases/download/v0.3.0/xfce4-shopno-menu-plugin_0.3.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-menu.deb; \
+    curl -fsSL --retry 3 "https://github.com/fa-saikat/xfce4-shopno-quicksettings-plugin/releases/download/v0.6.0/xfce4-shopno-quicksettings-plugin_0.6.0-1.ubuntu24.04_amd64.deb" -o /tmp/shopno-qs.deb; \
+    apt-get update && apt-get install -y --no-install-recommends -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" /tmp/shopno-menu.deb /tmp/shopno-qs.deb; \
+    rm -rf /tmp/shopno-menu.deb /tmp/shopno-qs.deb /var/lib/apt/lists/*; \
+    git clone --depth 1 https://github.com/vinceliuice/Fluent-gtk-theme.git /tmp/fluent-gtk; \
+    bash /tmp/fluent-gtk/install.sh -d /usr/share/themes -t default -c dark --tweaks round; \
+    rm -rf /tmp/fluent-gtk; \
+    git clone --depth 1 https://github.com/yeyushengfan258/Win11-icon-theme.git /tmp/win11-icons; \
+    bash /tmp/win11-icons/install.sh -d /usr/share/icons -t default; \
+    rm -rf /tmp/win11-icons; \
+    git clone --depth 1 --filter=blob:none --sparse https://github.com/vinceliuice/Fluent-icon-theme.git /tmp/fluent-cur; \
+    git -C /tmp/fluent-cur sparse-checkout set cursors; \
+    mkdir -p /usr/share/icons; \
+    cp -r /tmp/fluent-cur/cursors/dist /usr/share/icons/Fluent-cursors; \
+    cp -r /tmp/fluent-cur/cursors/dist-dark /usr/share/icons/Fluent-dark-cursors; \
+    rm -rf /tmp/fluent-cur; \
+    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/Pictures/Wallpapers /home/user/.local/share/icons; \
+    test -d /usr/share/themes/Fluent-round-Dark; \
+    test -d /usr/share/icons/Win11-dark; \
+    test -d /usr/share/icons/Fluent-dark-cursors; \
+    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4
+
+# 8b. Pre-instalar binarios limpos de slsteam-moon (compilado da branch mais nova) + Lumen + LuaTools (0% sessoes/tokens)
 RUN su -s /bin/bash user -c 'export HOME=/home/user USER=user LOGNAME=user LANG=pt_BR.UTF-8 PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/home/user/.local/bin"; curl -fsSL https://raw.githubusercontent.com/swwayps/luatools-moon/main/install.sh | bash' </dev/null || true && \
+    git clone --depth 1 -b slsteam-moon https://github.com/swwayps/slsteam-moon.git /tmp/slsm && \
+    make -C /tmp/slsm -j"$(nproc)" build && \
+    mkdir -p /home/user/.local/share/SLSsteam && \
+    install -m 0755 -o user -g root /tmp/slsm/bin/SLSsteam.so /home/user/.local/share/SLSsteam/SLSsteam.so && \
+    install -m 0755 -o user -g root /tmp/slsm/bin/pattern-refresh /home/user/.local/share/SLSsteam/pattern-refresh && \
+    rm -rf /tmp/slsm && \
+    test -s /home/user/.local/share/SLSsteam/SLSsteam.so && test -s /home/user/.local/share/SLSsteam/pattern-refresh && \
     ([ -f /home/user/.local/share/SLSsteam/path/steam ] && chmod 0755 /home/user/.local/share/SLSsteam/path/steam || true) && \
     rm -f /home/user/.local/share/Lumen/luatools/backend/data/lua_tools_auth.json \
       /home/user/.steam/steam.pid /home/user/.steam/steam.pipe /home/user/.steam/starting /home/user/.steam/debian-installation/.crash && \

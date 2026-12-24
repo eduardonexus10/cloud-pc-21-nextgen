@@ -4,7 +4,9 @@ set -u
 
 mkdir -p /var/lock
 exec 9>/var/lock/cloudpc-autoboot.lock
-flock 9
+flock -n 9 || exit 0
+# Helper para nao vazar FD 9 aos daemons filhos (sunshine, steam, xfdesktop, mic-bridge)
+run_detached_unlock() { "$@" 9>&-; }
 
 mkdir -p /var/run /var/log/supervisor /run/user/1001/dbus /tmp/.ICE-unix /dev/input /run/tailscale /var/lib/tailscale /home/user/.config/sunshine /etc/dnsmasq.d
 chown root:root /tmp/.ICE-unix
@@ -73,7 +75,7 @@ if ! supervisorctl status >/dev/null 2>&1; then
       sleep 1
     done
     rm -f /var/run/supervisor.sock
-    "$SUP_BIN" -c /etc/supervisor/supervisord.conf
+    "$SUP_BIN" -c /etc/supervisor/supervisord.conf 9>&-
     sleep 3
   fi
 fi
@@ -106,7 +108,7 @@ runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS
 runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
 
 # Audio 480/48000 + Microfone anti-eco + 8BitDo em todos os launchers
-[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh || true
+[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh 9>&- || true
 
 # Tailscale automatico via env (efemero ou reutilizavel) — chave NUNCA gravada em imagem
 if [ -n "${TAILSCALE_AUTHKEY:-}" ] && command -v tailscale >/dev/null 2>&1; then
@@ -153,7 +155,7 @@ fi
 # Subir Sunshine via setsid apenas apos DISPLAY=:21 responder
 if ! pgrep -x sunshine >/dev/null 2>&1; then
   if DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
-    [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh || true
+    [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh 9>&- || true
   fi
 fi
 
@@ -174,12 +176,33 @@ if ! pgrep -u user -x xfdesktop >/dev/null 2>&1 && DISPLAY=:21 XAUTHORITY=/dev/n
     PULSE_SERVER=unix:/run/user/1001/pulse/native \
     LANG=pt_BR.UTF-8 \
     XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce \
-    bash -c 'exec xfdesktop >/home/user/xfdesktop.log 2>&1' </dev/null &
+    bash -c 'exec xfdesktop >/home/user/xfdesktop.log 2>&1' </dev/null 9>&- &
 fi
 
-# Reaplicar audio 200% apos Sunshine e auto-start idempotente da Steam
+# Reaplicar audio 200% apos Sunshine, wallpaper Win11 headless, auto-NVNGX e auto-start Steam
 sleep 2
-[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh || true
+[ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh 9>&- || true
+
+if [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+  WP="/home/user/Pictures/Wallpapers/win11-bloom-dark.jpg"
+  REAL_DBUS=$(runuser -u user -- bash -c '
+    p=$(pgrep -u user -x xfce4-session | head -n1 || true)
+    [ -n "$p" ] && [ -r "/proc/$p/environ" ] && tr "\0" "\n" < "/proc/$p/environ" | sed -n "s/^DBUS_SESSION_BUS_ADDRESS=//p" | head -n1
+  ' 2>/dev/null || true)
+  [ -n "$REAL_DBUS" ] || REAL_DBUS="unix:path=/run/user/1001/dbus/session_bus_socket"
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s true >/dev/null 2>&1 || true
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-number -n -t int -s 0 >/dev/null 2>&1 || true
+  for m in monitor0 monitorscreen monitordefault monitorHDMI-0 monitorDP-0 monitorDFP-0; do
+    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/last-image" -n -t string -s "$WP" >/dev/null 2>&1 || true
+    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/image-style" -n -t int -s 5 >/dev/null 2>&1 || true
+  done
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfdesktop --reload >/dev/null 2>&1 || true
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null feh --no-fehbg --bg-fill "$WP" >/dev/null 2>&1 || true
+fi
+
+if [ -x /usr/local/bin/ensure-nvidia-wine-ngx.sh ]; then
+  nohup /usr/local/bin/ensure-nvidia-wine-ngx.sh >/var/log/nvngx-setup.log 2>&1 </dev/null 9>&- &
+fi
 
 if [ -s /home/user/.steam/debian-installation/local.vdf ] && \
    [ -s /home/user/.steam/debian-installation/config/loginusers.vdf ] && \
@@ -195,6 +218,6 @@ if [ -s /home/user/.steam/debian-installation/local.vdf ] && \
       DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/dbus/session_bus_socket \
       PULSE_SERVER=unix:/run/user/1001/pulse/native \
       LANG=pt_BR.UTF-8 \
-      /home/user/launch-steam-21.sh >/home/user/steam.log 2>&1 </dev/null &
+      /home/user/launch-steam-21.sh >/home/user/steam.log 2>&1 </dev/null 9>&- &
   fi
 fi

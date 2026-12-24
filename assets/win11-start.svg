@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <defs>
+    <linearGradient id="win11-tl" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60cdff"/>
+      <stop offset="100%" stop-color="#2899f5"/>
+    </linearGradient>
+    <linearGradient id="win11-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4cc2ff"/>
+      <stop offset="100%" stop-color="#198ae6"/>
+    </linearGradient>
+    <linearGradient id="win11-bl" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2899f5"/>
+      <stop offset="100%" stop-color="#0078d4"/>
+    </linearGradient>
+    <linearGradient id="win11-br" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#198ae6"/>
+      <stop offset="100%" stop-color="#005fb8"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="16.5" height="16.5" rx="2.2" fill="url(#win11-tl)"/>
+  <rect x="25.5" y="6" width="16.5" height="16.5" rx="2.2" fill="url(#win11-tr)"/>
+  <rect x="6" y="25.5" width="16.5" height="16.5" rx="2.2" fill="url(#win11-bl)"/>
+  <rect x="25.5" y="25.5" width="16.5" height="16.5" rx="2.2" fill="url(#win11-br)"/>
+</svg>
