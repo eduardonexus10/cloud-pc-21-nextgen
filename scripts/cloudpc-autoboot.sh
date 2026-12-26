@@ -59,22 +59,30 @@ for cf in /etc/supervisor/conf.d/pipewire.conf /etc/supervisor/conf.d/pipewire-p
 done
 
 SUP_BIN="$(command -v supervisord || echo /usr/local/bin/supervisord)"
-if ! supervisorctl status >/dev/null 2>&1; then
-  if pgrep -x supervisord >/dev/null 2>&1; then
+supervisor_alive() {
+  [ -S /var/run/supervisor.sock ] && supervisorctl pid >/dev/null 2>&1
+}
+if ! supervisor_alive; then
+  if pgrep -f '/supervisord([[:space:]]|$)' >/dev/null 2>&1; then
     for _ in $(seq 1 8); do
-      supervisorctl status >/dev/null 2>&1 && break
+      supervisor_alive && break
       sleep 1
     done
   fi
-  if ! supervisorctl status >/dev/null 2>&1; then
-    pkill -TERM -x supervisord 2>/dev/null || true
-    for _ in $(seq 1 10); do
-      pgrep -x supervisord >/dev/null 2>&1 || break
+  if ! supervisor_alive; then
+    pkill -TERM -f '/supervisord([[:space:]]|$)' 2>/dev/null || true
+    for _ in $(seq 1 12); do
+      pgrep -f '/supervisord([[:space:]]|$)' >/dev/null 2>&1 || break
       sleep 1
     done
+    pkill -KILL -f '/supervisord([[:space:]]|$)' 2>/dev/null || true
+    sleep 1
     rm -f /var/run/supervisor.sock
     "$SUP_BIN" -c /etc/supervisor/supervisord.conf </dev/null 9>&-
-    sleep 3
+    for _ in $(seq 1 10); do
+      supervisor_alive && break
+      sleep 1
+    done
   fi
 fi
 
@@ -102,8 +110,8 @@ done
 DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -s 0 2>/dev/null || true
 DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -n 1 2>/dev/null || true
 DISPLAY=:21 xset s off -dpms s noblank 2>/dev/null || true
-runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 2>/dev/null || true
-runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
+runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 2>/dev/null || true
+runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
 
 # Audio 480/48000 + Microfone anti-eco + 8BitDo em todos os launchers
 [ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh 9>&- || true
@@ -157,24 +165,46 @@ if ! pgrep -x sunshine >/dev/null 2>&1; then
   fi
 fi
 
-# Garantir xfdesktop rodando no barramento D-Bus real do xfce4-session (icones da Area de Trabalho)
-if ! pgrep -u user -x xfdesktop >/dev/null 2>&1 && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
-  REAL_DBUS=$(runuser -u user -- bash -c '
+# Helper: resolve endereco D-Bus valido do xfce4-session
+resolve_real_dbus() {
+  local addr=""
+  addr=$(runuser -u user -- bash -c '
     p=$(pgrep -u user -x xfce4-session | head -n1 || true)
     [ -n "$p" ] && [ -r "/proc/$p/environ" ] && tr "\0" "\n" < "/proc/$p/environ" | sed -n "s/^DBUS_SESSION_BUS_ADDRESS=//p" | head -n1
   ' 2>/dev/null || true)
-  [ -n "$REAL_DBUS" ] || REAL_DBUS="unix:path=/run/user/1001/dbus/session_bus_socket"
-  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 2 >/dev/null 2>&1 || true
-  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /desktop-icons/style -s 2 >/dev/null 2>&1 || true
-  nohup runuser -u user -- setsid env \
-    HOME=/home/user USER=user LOGNAME=user \
-    DISPLAY=:21 XAUTHORITY=/dev/null \
-    XDG_RUNTIME_DIR=/run/user/1001 \
-    DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" \
-    PULSE_SERVER=unix:/run/user/1001/pulse/native \
-    LANG=pt_BR.UTF-8 \
-    XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce \
-    bash -c 'exec xfdesktop >/home/user/xfdesktop.log 2>&1' </dev/null 9>&- &
+  if [ -z "$addr" ] && [ -S /run/user/1001/dbus/session_bus_socket ]; then
+    addr="unix:path=/run/user/1001/dbus/session_bus_socket"
+  fi
+  if [[ "$addr" == unix:path=* ]]; then
+    local sp="${addr#unix:path=}"
+    sp="${sp%%,*}"
+    [ -S "$sp" ] || addr=""
+  fi
+  printf '%s' "$addr"
+}
+
+# Garantir xfdesktop apenas se xfce4-session ja estiver ativo e xfdesktop faltar apos 4s
+if pgrep -u user -x xfce4-session >/dev/null 2>&1 && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+  for _ in 1 2 3 4; do
+    pgrep -u user -x xfdesktop >/dev/null 2>&1 && break
+    sleep 1
+  done
+  if ! pgrep -u user -x xfdesktop >/dev/null 2>&1; then
+    REAL_DBUS="$(resolve_real_dbus)"
+    if [ -n "$REAL_DBUS" ]; then
+      runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p /desktop-icons/style -n -t int -s 2 >/dev/null 2>&1 || true
+      runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p /desktop-icons/style -s 2 >/dev/null 2>&1 || true
+      nohup runuser -u user -- setsid env \
+        HOME=/home/user USER=user LOGNAME=user \
+        DISPLAY=:21 XAUTHORITY=/dev/null \
+        XDG_RUNTIME_DIR=/run/user/1001 \
+        DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" \
+        PULSE_SERVER=unix:/run/user/1001/pulse/native \
+        LANG=pt_BR.UTF-8 \
+        XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce \
+        bash -c 'exec xfdesktop >/home/user/xfdesktop.log 2>&1' </dev/null 9>&- &
+    fi
+  fi
 fi
 
 # Reaplicar audio 200% apos Sunshine, wallpaper Win11 headless, auto-NVNGX e auto-start Steam
@@ -183,18 +213,16 @@ sleep 2
 
 if [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
   WP="/home/user/Pictures/Wallpapers/win11-bloom-dark.jpg"
-  REAL_DBUS=$(runuser -u user -- bash -c '
-    p=$(pgrep -u user -x xfce4-session | head -n1 || true)
-    [ -n "$p" ] && [ -r "/proc/$p/environ" ] && tr "\0" "\n" < "/proc/$p/environ" | sed -n "s/^DBUS_SESSION_BUS_ADDRESS=//p" | head -n1
-  ' 2>/dev/null || true)
-  [ -n "$REAL_DBUS" ] || REAL_DBUS="unix:path=/run/user/1001/dbus/session_bus_socket"
-  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s true >/dev/null 2>&1 || true
-  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-number -n -t int -s 0 >/dev/null 2>&1 || true
-  for m in monitor0 monitorscreen monitordefault monitorHDMI-0 monitorDP-0 monitorDFP-0; do
-    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/last-image" -n -t string -s "$WP" >/dev/null 2>&1 || true
-    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/image-style" -n -t int -s 5 >/dev/null 2>&1 || true
-  done
-  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfdesktop --reload >/dev/null 2>&1 || true
+  REAL_DBUS="$(resolve_real_dbus)"
+  if [ -n "$REAL_DBUS" ]; then
+    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-mode -n -t bool -s true >/dev/null 2>&1 || true
+    runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p /backdrop/single-workspace-number -n -t int -s 0 >/dev/null 2>&1 || true
+    for m in monitor0 monitorscreen monitordefault monitorHDMI-0 monitorDP-0 monitorDFP-0; do
+      runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/last-image" -n -t string -s "$WP" >/dev/null 2>&1 || true
+      runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" timeout 5 xfconf-query -c xfce4-desktop -p "/backdrop/screen0/${m}/workspace0/image-style" -n -t int -s 5 >/dev/null 2>&1 || true
+    done
+    timeout 5 runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="$REAL_DBUS" xfdesktop --reload >/dev/null 2>&1 || true
+  fi
   runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null feh --no-fehbg --bg-fill "$WP" >/dev/null 2>&1 || true
 fi
 
