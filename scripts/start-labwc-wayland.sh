@@ -59,16 +59,35 @@ rm -f /run/user/1001/wayland-0 /run/user/1001/wayland-0.lock
 
 cd /home/user 2>/dev/null || true
 
+# Encerrar daemons orfaos da sessao Wayland anterior para evitar waybar/guard duplicados apos restart
+pkill -u user -f 'waybar-fullscreen-guard.py' 2>/dev/null || true
+pkill -u user -f 'win11-desktop-wayland.py' 2>/dev/null || true
+pkill -u user -x waybar swaybg 2>/dev/null || true
+sleep 0.3
+
+# Ladder Rule: prefere stack Explicit Sync nativo labwc 0.9+/wlroots 0.19+ em /opt/wayland-es (sem barreira glFinish);
+# se ausente ou versao < 0.9, faz fallback seguro para /usr/bin/labwc + wlroots_glfinish_shim.so.
+LABWC_BIN="/usr/bin/labwc"
+LABWC_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/user/.local/bin"
 WLR_GLFINISH_PRELOAD=""
-if [ -f /usr/local/lib/wlroots_glfinish_shim.so ]; then
-  WLR_GLFINISH_PRELOAD="/usr/local/lib/wlroots_glfinish_shim.so"
+if [ -x /opt/wayland-es/bin/labwc ] && [ -x /opt/wayland-es/bin/Xwayland ] && \
+   /opt/wayland-es/bin/labwc --version 2>&1 | grep -qE 'labwc (0\.9\.|0\.2[0-9]\.|[1-9]\.)'; then
+  LABWC_BIN="/opt/wayland-es/bin/labwc"
+  LABWC_PATH="/opt/wayland-es/bin:${LABWC_PATH}"
+  printf 'EXPLICIT_SYNC=native labwc=%s\n' "$("$LABWC_BIN" --version 2>&1 | head -n1)" > /tmp/labwc-es.log
+else
+  if [ -f /usr/local/lib/wlroots_glfinish_shim.so ]; then
+    WLR_GLFINISH_PRELOAD="/usr/local/lib/wlroots_glfinish_shim.so"
+  fi
+  printf 'EXPLICIT_SYNC=shim_fallback preload=%s\n' "${WLR_GLFINISH_PRELOAD:-none}" > /tmp/labwc-es.log
 fi
+chmod 0666 /tmp/labwc-es.log 2>/dev/null || true
 
 exec runuser -u user -- env -i \
   HOME=/home/user \
   USER=user \
   LOGNAME=user \
-  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/user/.local/bin \
+  PATH="$LABWC_PATH" \
   LANG=pt_BR.UTF-8 \
   LANGUAGE=pt_BR:pt:en \
   XDG_RUNTIME_DIR=/run/user/1001 \
@@ -81,6 +100,7 @@ exec runuser -u user -- env -i \
   WLR_LIBINPUT_NO_DEVICES=1 \
   LIBSEAT_BACKEND=noop \
   WLR_DRM_DEVICES="$CARD_DEV" \
+  WLR_RENDER_DRM_DEVICE="$RENDER_DEV" \
   GBM_BACKEND=nvidia-drm \
   __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json \
   __GL_THREADED_OPTIMIZATIONS=0 \
@@ -92,4 +112,4 @@ exec runuser -u user -- env -i \
   GDK_DPI_SCALE=1.25 \
   QT_SCALE_FACTOR=2.5 \
   ${WLR_GLFINISH_PRELOAD:+LD_PRELOAD=$WLR_GLFINISH_PRELOAD} \
-  /usr/bin/labwc
+  "$LABWC_BIN"

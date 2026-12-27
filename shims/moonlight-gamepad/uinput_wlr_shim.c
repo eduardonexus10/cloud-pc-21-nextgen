@@ -119,15 +119,40 @@ struct wl_ptr_state {
 static struct uidev devs[MAX_DEV];
 static struct wl_ptr_state ptr_states[MAX_DEV];
 
-/* Estado gamepad virtual (protocolo identico ao uinput_xtest_shim_v2.c) */
+/* Estado gamepad virtual (protocolo identico ao uinput_xtest_shim_v2.c + FF_RUMBLE bidirecional) */
+#define FF_PENDING_RING 64
+struct gp_ff_upload_slot {
+    int valid;
+    uint32_t req_id;
+    struct ff_effect effect;
+    struct ff_effect old;
+};
+struct gp_ff_erase_slot {
+    int valid;
+    uint32_t req_id;
+    uint32_t effect_id;
+};
+struct gp_client_rx {
+    uint8_t buf[sizeof(struct mgp_ff_msg)];
+    size_t len;
+};
+
 static pthread_mutex_t gp_mtx = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t ff_mtx = PTHREAD_MUTEX_INITIALIZER;
 static int gp_active = 0;
 static int gp_owner_fd = -1;
+static int gp_owner_wfd = -1;
 static int gp_srv_fd = -1;
 static int gp_clients[MAX_CLIENTS];
+static struct gp_client_rx gp_rx[MAX_CLIENTS];
 static pthread_t gp_accept_tid;
 static int gp_accept_running = 0;
 static struct mgp_shm *gp_shm = NULL;
+static struct ff_effect ff_effects[MGP_FF_MAX_EFFECTS];
+static struct gp_ff_upload_slot ff_pending_upload[FF_PENDING_RING];
+static struct gp_ff_erase_slot ff_pending_erase[FF_PENDING_RING];
+static uint32_t ff_req_seq = 1;
+static int ff_log_count = 0;
 
 static uint32_t now_ms(void) {
     struct timespec ts;
@@ -572,28 +597,172 @@ static int alloc_uinput_fd(void) {
     return -1;
 }
 
+static void handle_gp_ff_msg(const struct mgp_ff_msg *msg) {
+    if (!msg || msg->magic != MGP_FF_MAGIC) return;
+    if (msg->effect_id < 0 || msg->effect_id >= MGP_FF_MAX_EFFECTS) return;
+
+    pthread_mutex_lock(&gp_mtx);
+    int wfd = gp_owner_wfd;
+    pthread_mutex_unlock(&gp_mtx);
+    if (wfd < 0) return;
+
+    struct input_event ev;
+    memset(&ev, 0, sizeof(ev));
+    gettimeofday(&ev.time, NULL);
+
+    if (msg->op == MGP_FF_OP_UPLOAD) {
+        struct ff_effect eff;
+        memset(&eff, 0, sizeof(eff));
+        eff.type = FF_RUMBLE;
+        eff.id = msg->effect_id;
+        eff.replay.length = msg->replay_length;
+        eff.replay.delay = msg->replay_delay;
+        eff.u.rumble.strong_magnitude = msg->strong_magnitude;
+        eff.u.rumble.weak_magnitude = msg->weak_magnitude;
+
+        pthread_mutex_lock(&ff_mtx);
+        uint32_t req_id = ff_req_seq++;
+        if (ff_req_seq == 0) ff_req_seq = 1;
+        uint32_t slot = req_id % FF_PENDING_RING;
+        ff_pending_upload[slot].valid = 1;
+        ff_pending_upload[slot].req_id = req_id;
+        ff_pending_upload[slot].old = ff_effects[msg->effect_id];
+        ff_pending_upload[slot].effect = eff;
+        ff_effects[msg->effect_id] = eff;
+        int do_log = (ff_log_count < 30) ? (++ff_log_count) : 0;
+        pthread_mutex_unlock(&ff_mtx);
+
+        ev.type = EV_UINPUT;
+        ev.code = UI_FF_UPLOAD;
+        ev.value = (int32_t)req_id;
+        if (real_write) { (void)real_write(wfd, &ev, sizeof(ev)); }
+        if (do_log) {
+            shim_log("GP_FF_UPLOAD req=%u id=%d strong=%u weak=%u len=%u\n",
+                     req_id, msg->effect_id, msg->strong_magnitude, msg->weak_magnitude, msg->replay_length);
+        }
+    } else if (msg->op == MGP_FF_OP_ERASE) {
+        pthread_mutex_lock(&ff_mtx);
+        uint32_t req_id = ff_req_seq++;
+        if (ff_req_seq == 0) ff_req_seq = 1;
+        uint32_t slot = req_id % FF_PENDING_RING;
+        ff_pending_erase[slot].valid = 1;
+        ff_pending_erase[slot].req_id = req_id;
+        ff_pending_erase[slot].effect_id = (uint32_t)msg->effect_id;
+        memset(&ff_effects[msg->effect_id], 0, sizeof(ff_effects[msg->effect_id]));
+        int do_log = (ff_log_count < 30) ? (++ff_log_count) : 0;
+        pthread_mutex_unlock(&ff_mtx);
+
+        ev.type = EV_UINPUT;
+        ev.code = UI_FF_ERASE;
+        ev.value = (int32_t)req_id;
+        if (real_write) { (void)real_write(wfd, &ev, sizeof(ev)); }
+        if (do_log) shim_log("GP_FF_ERASE req=%u id=%d\n", req_id, msg->effect_id);
+    } else if (msg->op == MGP_FF_OP_PLAY) {
+        pthread_mutex_lock(&ff_mtx);
+        int do_log = (ff_log_count < 30) ? (++ff_log_count) : 0;
+        pthread_mutex_unlock(&ff_mtx);
+
+        ev.type = EV_FF;
+        ev.code = (uint16_t)msg->effect_id;
+        ev.value = msg->play_value;
+        if (real_write) { (void)real_write(wfd, &ev, sizeof(ev)); }
+        if (do_log) shim_log("GP_FF_PLAY id=%d val=%d\n", msg->effect_id, msg->play_value);
+    }
+}
+
 static void *gp_accept_loop(void *arg) {
     (void)arg;
     while (1) {
+        struct pollfd pfds[1 + MAX_CLIENTS];
+        int pmap[1 + MAX_CLIENTS];
+        int nfds = 0;
+
         pthread_mutex_lock(&gp_mtx);
         int srv = gp_srv_fd;
         int run = gp_accept_running;
+        if (run && srv >= 0) {
+            pfds[nfds].fd = srv;
+            pfds[nfds].events = POLLIN;
+            pfds[nfds].revents = 0;
+            pmap[nfds] = -1;
+            nfds++;
+            for (int i = 0; i < MAX_CLIENTS; i++) {
+                if (gp_clients[i] >= 0) {
+                    pfds[nfds].fd = gp_clients[i];
+                    pfds[nfds].events = POLLIN;
+                    pfds[nfds].revents = 0;
+                    pmap[nfds] = i;
+                    nfds++;
+                }
+            }
+        }
         pthread_mutex_unlock(&gp_mtx);
         if (!run || srv < 0) break;
 
-        int cfd = accept4(srv, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
-        if (cfd < 0) {
-            if (errno == EINTR) continue;
-            if (errno == EAGAIN || errno == EWOULDBLOCK) { usleep(10000); continue; }
-            break;
+        int pr = poll(pfds, (nfds_t)nfds, 100);
+        if (pr <= 0) continue;
+
+        for (int p = 0; p < nfds; p++) {
+            if (!(pfds[p].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            if (pmap[p] == -1) {
+                while (1) {
+                    int cfd = accept4(srv, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC);
+                    if (cfd < 0) break;
+                    pthread_mutex_lock(&gp_mtx);
+                    int placed = 0;
+                    for (int i = 0; i < MAX_CLIENTS; i++) {
+                        if (gp_clients[i] < 0) {
+                            gp_clients[i] = cfd;
+                            gp_rx[i].len = 0;
+                            placed = 1;
+                            break;
+                        }
+                    }
+                    pthread_mutex_unlock(&gp_mtx);
+                    if (!placed) real_close(cfd);
+                }
+            } else {
+                int idx = pmap[p];
+                int cfd = pfds[p].fd;
+                int drop = 0;
+                struct mgp_ff_msg msgs[8];
+                int nmsgs = 0;
+
+                pthread_mutex_lock(&gp_mtx);
+                if (gp_clients[idx] == cfd) {
+                    while (1) {
+                        size_t need = sizeof(struct mgp_ff_msg) - gp_rx[idx].len;
+                        ssize_t r = recv(cfd, gp_rx[idx].buf + gp_rx[idx].len, need, MSG_DONTWAIT);
+                        if (r > 0) {
+                            gp_rx[idx].len += (size_t)r;
+                            if (gp_rx[idx].len == sizeof(struct mgp_ff_msg)) {
+                                if (nmsgs < 8) {
+                                    memcpy(&msgs[nmsgs++], gp_rx[idx].buf, sizeof(struct mgp_ff_msg));
+                                }
+                                gp_rx[idx].len = 0;
+                            }
+                            if (nmsgs >= 8) break;
+                        } else if (r == 0) {
+                            drop = 1;
+                            break;
+                        } else {
+                            if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) drop = 1;
+                            break;
+                        }
+                    }
+                    if (drop) {
+                        real_close(cfd);
+                        gp_clients[idx] = -1;
+                        gp_rx[idx].len = 0;
+                    }
+                }
+                pthread_mutex_unlock(&gp_mtx);
+
+                for (int m = 0; m < nmsgs; m++) {
+                    handle_gp_ff_msg(&msgs[m]);
+                }
+            }
         }
-        pthread_mutex_lock(&gp_mtx);
-        int placed = 0;
-        for (int i = 0; i < MAX_CLIENTS; i++) {
-            if (gp_clients[i] < 0) { gp_clients[i] = cfd; placed = 1; break; }
-        }
-        pthread_mutex_unlock(&gp_mtx);
-        if (!placed) real_close(cfd);
     }
     return NULL;
 }
@@ -618,7 +787,7 @@ static void gp_ensure_server_ready_locked(void) {
 
     if (gp_srv_fd < 0) {
         unlink(MGP_SOCK_PATH);
-        int srv = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        int srv = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
         if (srv >= 0) {
             struct sockaddr_un addr;
             memset(&addr, 0, sizeof(addr));
@@ -672,8 +841,9 @@ static void gp_start(struct uidev *d) {
     }
     gp_active = 1;
     gp_owner_fd = d->fd;
+    gp_owner_wfd = d->write_end;
     pthread_mutex_unlock(&gp_mtx);
-    shim_log("GP_START fd=%d name='%s' dev=%s\n", d->fd, d->name, MGP_DEV_PATH);
+    shim_log("GP_START fd=%d wfd=%d name='%s' dev=%s (FF_RUMBLE=1)\n", d->fd, d->write_end, d->name, MGP_DEV_PATH);
 }
 
 static void gp_stop_if_owner(int fd) {
@@ -695,6 +865,7 @@ static void gp_stop_if_owner(int fd) {
     if (!gp_active || gp_owner_fd != fd) { pthread_mutex_unlock(&gp_mtx); return; }
     gp_active = 0;
     gp_owner_fd = -1;
+    gp_owner_wfd = -1;
     if (gp_shm) {
         memset(gp_shm->key_state, 0, sizeof(gp_shm->key_state));
         for (size_t i = 0; i < sizeof(axes)/sizeof(axes[0]); i++) {
@@ -873,9 +1044,49 @@ int ioctl(int fd, unsigned long request, ...) {
         case UI_SET_FFBIT:
         case UI_SET_SNDBIT:
         case UI_SET_LEDBIT:
-        case UI_BEGIN_FF_UPLOAD:
+            break;
+        case UI_BEGIN_FF_UPLOAD: {
+            struct uinput_ff_upload *up = (struct uinput_ff_upload *)arg;
+            if (up) {
+                pthread_mutex_lock(&ff_mtx);
+                uint32_t slot = up->request_id % FF_PENDING_RING;
+                if (ff_pending_upload[slot].valid && ff_pending_upload[slot].req_id == up->request_id) {
+                    up->effect = ff_pending_upload[slot].effect;
+                    up->old = ff_pending_upload[slot].old;
+                    up->retval = 0;
+                    ff_pending_upload[slot].valid = 0;
+                    if (ff_log_count < 30) {
+                        ff_log_count++;
+                        shim_log("UI_BEGIN_FF_UPLOAD req=%u id=%d strong=%u weak=%u\n",
+                                 up->request_id, up->effect.id,
+                                 up->effect.u.rumble.strong_magnitude,
+                                 up->effect.u.rumble.weak_magnitude);
+                    }
+                } else {
+                    up->retval = -EINVAL;
+                }
+                pthread_mutex_unlock(&ff_mtx);
+            }
+            break;
+        }
         case UI_END_FF_UPLOAD:
-        case UI_BEGIN_FF_ERASE:
+            break;
+        case UI_BEGIN_FF_ERASE: {
+            struct uinput_ff_erase *er = (struct uinput_ff_erase *)arg;
+            if (er) {
+                pthread_mutex_lock(&ff_mtx);
+                uint32_t slot = er->request_id % FF_PENDING_RING;
+                if (ff_pending_erase[slot].valid && ff_pending_erase[slot].req_id == er->request_id) {
+                    er->effect_id = ff_pending_erase[slot].effect_id;
+                    er->retval = 0;
+                    ff_pending_erase[slot].valid = 0;
+                } else {
+                    er->retval = -EINVAL;
+                }
+                pthread_mutex_unlock(&ff_mtx);
+            }
+            break;
+        }
         case UI_END_FF_ERASE:
             break;
         case UI_GET_VERSION_IO:

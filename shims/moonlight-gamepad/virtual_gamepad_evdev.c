@@ -37,6 +37,7 @@ typedef int (*statx_fn)(int, const char *, int, unsigned int, struct statx *);
 typedef int (*xstat_fn)(int, const char *, struct stat *);
 typedef int (*fxstat_fn)(int, int, struct stat *);
 typedef int (*ioctl_fn)(int, unsigned long, ...);
+typedef ssize_t (*write_fn)(int, const void *, size_t);
 typedef int (*close_fn)(int);
 typedef int (*dup_fn)(int);
 typedef int (*dup2_fn)(int, int);
@@ -56,6 +57,7 @@ static statx_fn real_statx;
 static xstat_fn real_xstat, real_lxstat;
 static fxstat_fn real_fxstat;
 static ioctl_fn real_ioctl;
+static write_fn real_write;
 static close_fn real_close;
 static dup_fn real_dup;
 static dup2_fn real_dup2;
@@ -63,6 +65,8 @@ static dup3_fn real_dup3;
 
 static pthread_once_t real_once = PTHREAD_ONCE_INIT;
 static atomic_int vfd_table[MAX_VFD];
+static pthread_mutex_t ff_mtx = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t ff_slot_used[MGP_FF_MAX_EFFECTS];
 static pthread_mutex_t shm_mtx = PTHREAD_MUTEX_INITIALIZER;
 static struct mgp_shm *mapped_shm = NULL;
 static struct mgp_shm fallback_shm;
@@ -87,6 +91,7 @@ static void init_real_impl(void) {
     real_lxstat    = (xstat_fn)dlsym(RTLD_NEXT, "__lxstat");
     real_fxstat    = (fxstat_fn)dlsym(RTLD_NEXT, "__fxstat");
     real_ioctl     = (ioctl_fn)dlsym(RTLD_NEXT, "ioctl");
+    real_write     = (write_fn)dlsym(RTLD_NEXT, "write");
     real_close     = (close_fn)dlsym(RTLD_NEXT, "close");
     real_dup       = (dup_fn)dlsym(RTLD_NEXT, "dup");
     real_dup2      = (dup2_fn)dlsym(RTLD_NEXT, "dup2");
@@ -267,9 +272,61 @@ int __fxstat(int ver, int fd, struct stat *st) {
     init_real(); if (is_vfd(fd)) { fill_chr_stat(st); return 0; }
     return real_fxstat ? real_fxstat(ver, fd, st) : real_fstat(fd, st);
 }
+static void send_ff_msg(int fd, const struct mgp_ff_msg *msg) {
+    if (fd < 0 || !msg) return;
+    (void)send(fd, msg, sizeof(*msg), MSG_NOSIGNAL | MSG_DONTWAIT);
+}
+
+static void ff_stop_all_on_close(int fd) {
+    int active_ids[MGP_FF_MAX_EFFECTS];
+    int n = 0;
+    pthread_mutex_lock(&ff_mtx);
+    for (int i = 0; i < MGP_FF_MAX_EFFECTS; i++) {
+        if (ff_slot_used[i]) {
+            active_ids[n++] = i;
+            ff_slot_used[i] = 0;
+        }
+    }
+    pthread_mutex_unlock(&ff_mtx);
+    for (int i = 0; i < n; i++) {
+        struct mgp_ff_msg msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.magic = MGP_FF_MAGIC;
+        msg.op = MGP_FF_OP_PLAY;
+        msg.effect_id = (int16_t)active_ids[i];
+        msg.play_value = 0;
+        send_ff_msg(fd, &msg);
+    }
+}
+
 int close(int fd) {
-    init_real(); if (fd >= 0 && fd < MAX_VFD) atomic_store(&vfd_table[fd], 0);
+    init_real();
+    if (is_vfd(fd)) {
+        ff_stop_all_on_close(fd);
+    }
+    if (fd >= 0 && fd < MAX_VFD) atomic_store(&vfd_table[fd], 0);
     return real_close(fd);
+}
+
+ssize_t write(int fd, const void *buf, size_t count) {
+    init_real();
+    if (!is_vfd(fd)) return real_write(fd, buf, count);
+    if (!buf || count == 0) return 0;
+    size_t off = 0;
+    while (off + sizeof(struct input_event) <= count) {
+        const struct input_event *ev = (const struct input_event *)((const char *)buf + off);
+        if (ev->type == EV_FF && ev->code < MGP_FF_MAX_EFFECTS) {
+            struct mgp_ff_msg msg;
+            memset(&msg, 0, sizeof(msg));
+            msg.magic = MGP_FF_MAGIC;
+            msg.op = MGP_FF_OP_PLAY;
+            msg.effect_id = (int16_t)ev->code;
+            msg.play_value = ev->value;
+            send_ff_msg(fd, &msg);
+        }
+        off += sizeof(struct input_event);
+    }
+    return (ssize_t)count;
 }
 int dup(int oldfd) {
     init_real(); int nfd = real_dup(oldfd);
@@ -314,7 +371,7 @@ int ioctl(int fd, unsigned long req, ...) {
 
     if (req == EVIOCGVERSION) { if (arg) *(int *)arg = EV_VERSION; return 0; }
     if (req == EVIOCGID)      { if (arg) *(struct input_id *)arg = s->id; return 0; }
-    if (req == EVIOCGEFFECTS) { if (arg) *(int *)arg = 0; return 0; }
+    if (req == EVIOCGEFFECTS) { if (arg) *(int *)arg = (int)(s->ff_effects_max ? s->ff_effects_max : MGP_FF_MAX_EFFECTS); return 0; }
     if (req == EVIOCGRAB)     { return 0; }
     if (nr == 0x06) return copy_str(arg, sz, s->name);
     if (nr == 0x07) return copy_str(arg, sz, "usb-moonlight-0/input0");
@@ -328,6 +385,7 @@ int ioctl(int fd, unsigned long req, ...) {
         if (ev == 0)      return copy_bits(arg, sz, s->ev_bits, sizeof(s->ev_bits));
         if (ev == EV_KEY) return copy_bits(arg, sz, s->key_bits, sizeof(s->key_bits));
         if (ev == EV_ABS) return copy_bits(arg, sz, s->abs_bits, sizeof(s->abs_bits));
+        if (ev == EV_FF)  return copy_bits(arg, sz, s->ff_bits, sizeof(s->ff_bits));
         return copy_bits(arg, sz, NULL, 0);
     }
     if (nr >= 0x40 && nr < 0x40 + ABS_CNT) {
@@ -335,7 +393,65 @@ int ioctl(int fd, unsigned long req, ...) {
         if (arg && sz >= sizeof(struct input_absinfo)) *(struct input_absinfo *)arg = s->absinfo[abs_code];
         return 0;
     }
-    if (nr == 0x80 || nr == 0x81) { errno = ENOSYS; return -1; }
+    if (nr == 0x80) {
+        struct ff_effect *eff = (struct ff_effect *)arg;
+        if (!eff) { errno = EINVAL; return -1; }
+        int id = eff->id;
+        pthread_mutex_lock(&ff_mtx);
+        if (id < 0 || id >= MGP_FF_MAX_EFFECTS) {
+            int chosen = -1;
+            for (int i = 0; i < MGP_FF_MAX_EFFECTS; i++) {
+                if (!ff_slot_used[i]) { chosen = i; break; }
+            }
+            if (chosen < 0) {
+                pthread_mutex_unlock(&ff_mtx);
+                errno = ENOSPC;
+                return -1;
+            }
+            id = chosen;
+            eff->id = (int16_t)id;
+        }
+        ff_slot_used[id] = 1;
+        pthread_mutex_unlock(&ff_mtx);
+
+        struct mgp_ff_msg msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.magic = MGP_FF_MAGIC;
+        msg.op = MGP_FF_OP_UPLOAD;
+        msg.effect_id = (int16_t)id;
+        msg.replay_length = eff->replay.length;
+        msg.replay_delay = eff->replay.delay;
+        if (eff->type == FF_RUMBLE) {
+            msg.strong_magnitude = eff->u.rumble.strong_magnitude;
+            msg.weak_magnitude = eff->u.rumble.weak_magnitude;
+        } else if (eff->type == FF_CONSTANT) {
+            int mag = eff->u.constant.level;
+            if (mag < 0) mag = -mag;
+            if (mag > 32767) mag = 32767;
+            msg.strong_magnitude = (uint16_t)(mag * 2);
+            msg.weak_magnitude = (uint16_t)(mag * 2);
+        } else {
+            msg.strong_magnitude = 0;
+            msg.weak_magnitude = 0;
+        }
+        send_ff_msg(fd, &msg);
+        return 0;
+    }
+    if (nr == 0x81) {
+        int id = (int)(intptr_t)arg;
+        if (id < 0 || id >= MGP_FF_MAX_EFFECTS) { errno = EINVAL; return -1; }
+        pthread_mutex_lock(&ff_mtx);
+        ff_slot_used[id] = 0;
+        pthread_mutex_unlock(&ff_mtx);
+
+        struct mgp_ff_msg msg;
+        memset(&msg, 0, sizeof(msg));
+        msg.magic = MGP_FF_MAGIC;
+        msg.op = MGP_FF_OP_ERASE;
+        msg.effect_id = (int16_t)id;
+        send_ff_msg(fd, &msg);
+        return 0;
+    }
     errno = ENOTTY;
     return -1;
 }

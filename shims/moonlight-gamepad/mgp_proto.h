@@ -2,16 +2,37 @@
 #define MGP_PROTO_H
 
 #include <stdint.h>
+#include <stdio.h>
 #include <linux/input.h>
 
-#define MGP_MAGIC     0x4D475031U  /* "MGP1" */
-#define MGP_SHM_PATH  "/dev/shm/moonlight_gamepad0"
-#define MGP_SOCK_PATH "/tmp/moonlight_gamepad0.sock"
-#define MGP_DEV_PATH  "/dev/input/event31"
+#define MGP_MAGIC          0x4D475032U  /* "MGP2" (com suporte a EV_FF/FF_RUMBLE) */
+#define MGP_FF_MAGIC       0x4D464631U  /* "MFF1" */
+#define MGP_FF_MAX_EFFECTS 16
+#define MGP_SHM_PATH       "/dev/shm/moonlight_gamepad0"
+#define MGP_SOCK_PATH      "/tmp/moonlight_gamepad0.sock"
+#define MGP_DEV_PATH       "/dev/input/event31"
 
 #define MGP_EV_BYTES   ((EV_MAX  + 7) / 8 + 1)
 #define MGP_KEY_BYTES  ((KEY_MAX + 7) / 8 + 1)
 #define MGP_ABS_BYTES  ((ABS_MAX + 7) / 8 + 1)
+#define MGP_FF_BYTES   ((FF_MAX  + 7) / 8 + 1)
+
+enum mgp_ff_op {
+    MGP_FF_OP_UPLOAD = 1,
+    MGP_FF_OP_ERASE  = 2,
+    MGP_FF_OP_PLAY   = 3
+};
+
+struct mgp_ff_msg {
+    uint32_t magic;
+    uint16_t op;
+    int16_t  effect_id;
+    uint16_t strong_magnitude;
+    uint16_t weak_magnitude;
+    uint16_t replay_length;
+    uint16_t replay_delay;
+    int32_t  play_value;
+};
 
 struct mgp_shm {
     uint32_t magic;
@@ -21,6 +42,8 @@ struct mgp_shm {
     uint8_t ev_bits[MGP_EV_BYTES];
     uint8_t key_bits[MGP_KEY_BYTES];
     uint8_t abs_bits[MGP_ABS_BYTES];
+    uint8_t ff_bits[MGP_FF_BYTES];
+    uint32_t ff_effects_max;
     uint8_t key_state[MGP_KEY_BYTES];
     struct input_absinfo absinfo[ABS_CNT];
 };
@@ -47,6 +70,10 @@ static inline void mgp_init_x360_defaults(struct mgp_shm *s) {
     mgp_set_bit(s->ev_bits, sizeof(s->ev_bits), EV_SYN);
     mgp_set_bit(s->ev_bits, sizeof(s->ev_bits), EV_KEY);
     mgp_set_bit(s->ev_bits, sizeof(s->ev_bits), EV_ABS);
+    mgp_set_bit(s->ev_bits, sizeof(s->ev_bits), EV_FF);
+
+    mgp_set_bit(s->ff_bits, sizeof(s->ff_bits), FF_RUMBLE);
+    s->ff_effects_max = MGP_FF_MAX_EFFECTS;
 
     static const unsigned int btns[] = {
         BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,

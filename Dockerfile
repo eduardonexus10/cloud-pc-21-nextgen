@@ -206,7 +206,13 @@ RUN rm -rf /tmp/Antigravity.tar.gz /tmp/agy-stage /home/user/Applications/Antigr
     chmod 0755 /home/user/Applications/Antigravity-x64/antigravity && \
     chown -Rh user:root /home/user/Applications
 
-# 9. Compilar shims 8BitDo userspace v2 (X11 uinput_xtest_shim.so + Wayland uinput_wlr_shim.so + virtual_gamepad_evdev.so)
+# 8e. Compilar stack Wayland Explicit Sync 100% nativo em /opt/wayland-es (wayland 1.23.1 + pixman 0.43.4 + libdisplay-info 0.2.0 + xorgproto 2024.1 + Xwayland 24.1.6 + wlroots 0.19.0 + labwc 0.9.2)
+COPY scripts/build-wayland-explicit-sync.sh /usr/local/bin/build-wayland-explicit-sync.sh
+RUN chmod 0755 /usr/local/bin/build-wayland-explicit-sync.sh && \
+    /usr/local/bin/build-wayland-explicit-sync.sh && \
+    rm -rf /var/lib/apt/lists/*
+
+# 9. Compilar shims 8BitDo userspace v2 (X11 uinput_xtest_shim.so + Wayland uinput_wlr_shim.so + virtual_gamepad_evdev.so com FF_RUMBLE)
 COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
 RUN wayland-scanner client-header /usr/local/src/moonlight-gamepad/protocols/wlr-virtual-pointer-unstable-v1.xml /tmp/wlr-virtual-pointer-unstable-v1-client-protocol.h && \
     wayland-scanner private-code /usr/local/src/moonlight-gamepad/protocols/wlr-virtual-pointer-unstable-v1.xml /tmp/wlr-virtual-pointer-unstable-v1-protocol.c && \
@@ -232,6 +238,7 @@ COPY assets/wofi/ /home/user/.config/wofi/
 COPY assets/mangohud/MangoHud.conf /home/user/.config/MangoHud/MangoHud.conf
 COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
 COPY scripts/start-labwc-wayland.sh /usr/local/bin/start-labwc-wayland.sh
+COPY scripts/build-wayland-explicit-sync.sh /usr/local/bin/build-wayland-explicit-sync.sh
 COPY scripts/sunshine-wlr-prep.sh /usr/local/bin/sunshine-wlr-prep.sh
 COPY scripts/win11-desktop-wayland.py /usr/local/bin/win11-desktop-wayland.py
 COPY scripts/waybar-fullscreen-guard.py /usr/local/bin/waybar-fullscreen-guard.py
