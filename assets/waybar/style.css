@@ -1,53 +1,44 @@
 * {
   font-family: "Inter", sans-serif;
-  font-size: 13px;
+  font-size: 23px;
   border: none;
   border-radius: 0;
   min-height: 0;
 }
 
 window#waybar {
-  background: rgba(24, 27, 34, 0.90);
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(24, 28, 36, 0.88);
+  border-top: 2px solid rgba(255, 255, 255, 0.12);
   color: #f3f4f6;
 }
 
-#custom-start,
-#custom-elden,
-#custom-steam,
-#custom-chrome,
-#custom-discord,
-#custom-agy,
-#custom-files,
-#custom-term {
-  font-size: 13px;
-  font-weight: 500;
-  padding: 0 11px;
-  margin: 5px 2px;
-  border-radius: 6px;
-  color: #e5e7eb;
+#image,
+#image-start,
+#image-files,
+#image-chrome,
+#image-discord,
+#image-steam,
+#image-elden,
+#image-agy,
+#image-term {
+  padding: 13px;
+  margin: 12px 4px;
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 12px;
   background: transparent;
+  transition: background-color 120ms ease;
 }
 
-#custom-start {
-  color: #38bdf8;
-  font-size: 20px;
-  padding: 0 12px;
-}
-
-#custom-elden {
-  color: #fbbf24;
-  font-weight: 600;
-}
-
-#custom-start:hover,
-#custom-elden:hover,
-#custom-steam:hover,
-#custom-chrome:hover,
-#custom-discord:hover,
-#custom-agy:hover,
-#custom-files:hover,
-#custom-term:hover,
+#image:hover,
+#image-start:hover,
+#image-files:hover,
+#image-chrome:hover,
+#image-discord:hover,
+#image-steam:hover,
+#image-elden:hover,
+#image-agy:hover,
+#image-term:hover,
 #taskbar button:hover,
 #custom-res:hover,
 #pulseaudio:hover,
@@ -55,34 +46,52 @@ window#waybar {
   background: rgba(255, 255, 255, 0.12);
 }
 
-#taskbar button {
+#custom-sep {
+  color: rgba(255, 255, 255, 0.22);
+  font-size: 36px;
   padding: 0 8px;
-  margin: 5px 2px;
-  border-radius: 6px;
-  border-bottom: 2px solid transparent;
+  margin: 0 4px;
+}
+
+#taskbar button {
+  padding: 13px 13px 10px 13px;
+  margin: 12px 4px;
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 12px;
+  border-bottom: 5px solid transparent;
+  background: transparent;
 }
 
 #taskbar button.active {
-  background: rgba(255, 255, 255, 0.08);
-  border-bottom: 2px solid #38bdf8;
+  background: rgba(255, 255, 255, 0.10);
+  border-bottom: 5px solid #38bdf8;
 }
 
 #custom-res,
 #pulseaudio,
 #clock {
-  padding: 0 11px;
-  margin: 5px 3px;
-  border-radius: 6px;
-  color: #e5e7eb;
-  font-size: 12px;
+  padding: 8px 20px;
+  margin: 14px 6px;
+  border-radius: 12px;
+  color: #f1f5f9;
+  font-size: 24px;
+  font-weight: 500;
 }
 
 #custom-res {
   color: #38bdf8;
-  font-weight: 600;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+}
+
+#pulseaudio {
+  font-size: 24px;
 }
 
 #clock {
-  font-size: 11px;
-  padding-right: 14px;
+  font-size: 22px;
+  padding-right: 26px;
+  margin-right: 12px;
 }

@@ -1,9 +1,9 @@
-# Fluent Win11 Dark theme for labwc
-border.width: 1
-padding.height: 6
-padding.width: 10
-window.titlebar.padding.width: 10
-window.titlebar.padding.height: 6
+# Fluent Win11 Dark theme for labwc (4K com proporcoes Full HD tela 15")
+border.width: 2
+padding.height: 16
+padding.width: 22
+window.titlebar.padding.width: 22
+window.titlebar.padding.height: 14
 
 window.active.title.bg.color: #1c1f26
 window.active.label.text.color: #f3f4f6
@@ -19,11 +19,11 @@ menu.items.bg.color: #1e222b
 menu.items.text.color: #f3f4f6
 menu.items.active.bg.color: #2563eb
 menu.items.active.text.color: #ffffff
-menu.border.width: 1
+menu.border.width: 2
 menu.border.color: #334155
 menu.overlap.x: 0
 menu.overlap.y: 0
 osd.bg.color: #1e222b
 osd.border.color: #38bdf8
-osd.border.width: 1
+osd.border.width: 2
 osd.label.text.color: #f3f4f6

@@ -1,0 +1,14 @@
+show=drun
+prompt=Pesquisar aplicativos...
+width=1280
+height=1360
+location=bottom
+yoffset=-128
+allow_images=true
+image_size=56
+gtk_dark=true
+insensitive=true
+no_actions=true
+matching=contains
+sort_order=alphabetical
+term=env GDK_SCALE=2 GDK_DPI_SCALE=1.25 xfce4-terminal

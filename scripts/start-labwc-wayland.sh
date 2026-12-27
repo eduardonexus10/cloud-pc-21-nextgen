@@ -78,4 +78,10 @@ exec runuser -u user -- env -i \
   __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json \
   __GL_THREADED_OPTIMIZATIONS=0 \
   XKB_DEFAULT_LAYOUT=br \
+  XCURSOR_THEME=Fluent-dark-cursors \
+  XCURSOR_SIZE=56 \
+  GTK_THEME=Fluent-round-Dark \
+  GDK_SCALE=2 \
+  GDK_DPI_SCALE=1.25 \
+  QT_SCALE_FACTOR=2.5 \
   /usr/bin/labwc

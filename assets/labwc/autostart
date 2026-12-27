@@ -1,5 +1,35 @@
 #!/bin/sh
 # Autostart do labwc Win11 Wayland (100% POSIX dash-safe: labwc invoca via /bin/sh)
+# Monitor fica em 4K nativo (scale 1.0) para jogos; interface desktop usa proporcao Full HD @ 125% (tela 15", ~2.5x).
+
+mkdir -p /home/user/.config/gtk-3.0 /home/user/.config/gtk-4.0
+cat > /home/user/.config/gtk-3.0/settings.ini <<'GTK3'
+[Settings]
+gtk-theme-name=Fluent-round-Dark
+gtk-icon-theme-name=Win11-dark
+gtk-cursor-theme-name=Fluent-dark-cursors
+gtk-cursor-theme-size=56
+gtk-font-name=Inter 11
+gtk-application-prefer-dark-theme=1
+GTK3
+cat > /home/user/.config/gtk-4.0/settings.ini <<'GTK4'
+[Settings]
+gtk-theme-name=Fluent-round-Dark
+gtk-icon-theme-name=Win11-dark
+gtk-cursor-theme-name=Fluent-dark-cursors
+gtk-cursor-theme-size=56
+gtk-font-name=Inter 11
+gtk-application-prefer-dark-theme=1
+GTK4
+
+if command -v gsettings >/dev/null 2>&1; then
+  gsettings set org.gnome.desktop.interface gtk-theme 'Fluent-round-Dark' >/dev/null 2>&1 || true
+  gsettings set org.gnome.desktop.interface icon-theme 'Win11-dark' >/dev/null 2>&1 || true
+  gsettings set org.gnome.desktop.interface cursor-theme 'Fluent-dark-cursors' >/dev/null 2>&1 || true
+  gsettings set org.gnome.desktop.interface cursor-size 56 >/dev/null 2>&1 || true
+  gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+fi
+
 WP="/home/user/Pictures/Wallpapers/win11-bloom-dark.jpg"
 if [ -f "$WP" ]; then
   swaybg -i "$WP" -m fill >/dev/null 2>&1 &
@@ -35,4 +65,9 @@ if [ -n "${DISPLAY:-}" ] && ! pgrep -f 'Xorg :21' >/dev/null 2>&1; then
   fi
 fi
 
-waybar -c /home/user/.config/waybar/config -s /home/user/.config/waybar/style.css >/home/user/waybar.log 2>&1 &
+# Importante: GDK_SCALE=1 GDK_DPI_SCALE=1 em waybar e desktop icons (eles ja usam pixels 4K explicitos!)
+if [ -x /usr/local/bin/win11-desktop-wayland.py ]; then
+  GDK_SCALE=1 GDK_DPI_SCALE=1 python3 /usr/local/bin/win11-desktop-wayland.py >/home/user/win11-desktop.log 2>&1 &
+fi
+
+GDK_SCALE=1 GDK_DPI_SCALE=1 waybar -c /home/user/.config/waybar/config -s /home/user/.config/waybar/style.css >/home/user/waybar.log 2>&1 &

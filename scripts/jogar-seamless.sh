@@ -174,15 +174,18 @@ for p in $(pgrep -x steamwebhelper 2>/dev/null); do
     ionice -c 3 -p "$p" >/dev/null 2>&1 || true
 done
 
-# 4. Aceleracao 3D total na GPU NVIDIA (MangoHud apenas sob demanda via MANGOHUD=1)
+# 4. Aceleracao 3D total na GPU NVIDIA em 4K nativo puro (sem escala GTK/Qt; XWayland por padrao)
 export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
 export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 export __NV_PRIME_RENDER_OFFLOAD=1
 export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __GL_SYNC_TO_VBLANK=0
 export MANGOHUD="${MANGOHUD:-0}"
-if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${ELDENRING_WAYLAND:-1}" = "1" ]; then
+unset GDK_SCALE GDK_DPI_SCALE QT_SCALE_FACTOR
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${ELDENRING_WAYLAND:-0}" = "1" ]; then
     export PROTON_ENABLE_WAYLAND=1
+else
+    unset PROTON_ENABLE_WAYLAND
 fi
 
 # 5. Caches de shader para evitar engasgos
@@ -214,10 +217,4 @@ export STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/debian-installation"
 export STEAM_COMPAT_DATA_PATH="$HOME/.steam/debian-installation/steamapps/compatdata/1245620"
 export WINEDLLOVERRIDES="OnlineFix64=n,b"
 
-# Fixar jogo no CCD 0 mais rapido em CPUs Ryzen dual-CCD (ex.: 7950X: threads 0-7,16-23)
-CPU_NPROC="$(nproc 2>/dev/null || echo 1)"
-if command -v taskset >/dev/null 2>&1 && [ "$CPU_NPROC" -eq 32 ]; then
-    exec taskset -c 0-7,16-23 "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe
-else
-    exec "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe
-fi
+exec "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe

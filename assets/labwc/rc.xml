@@ -9,15 +9,15 @@
 
   <theme>
     <name>Fluent-round-Dark</name>
-    <cornerRadius>8</cornerRadius>
+    <cornerRadius>18</cornerRadius>
     <font place="ActiveWindow">
       <name>Inter</name>
-      <size>10</size>
+      <size>22</size>
       <weight>semibold</weight>
     </font>
     <font place="InactiveWindow">
       <name>Inter</name>
-      <size>10</size>
+      <size>22</size>
     </font>
   </theme>
 
@@ -42,18 +42,27 @@
     <default />
     <repeatRate>35</repeatRate>
     <repeatDelay>400</repeatDelay>
-    <!-- Super abre menu iniciar (fuzzel) -->
-    <keybind key="Super_L">
-      <action name="Execute" command="fuzzel" />
+    <!-- Tap puro de Win envia KEY_F23 (keysym XF86TouchpadOff no layout BR) -> abre/fecha Menu Iniciar fuzzel sem engolir W-* -->
+    <keybind key="XF86TouchpadOff">
+      <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />
+    </keybind>
+    <keybind key="F23">
+      <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />
+    </keybind>
+    <keybind key="XF86LaunchB">
+      <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />
     </keybind>
     <keybind key="W-r">
-      <action name="Execute" command="fuzzel" />
+      <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />
+    </keybind>
+    <keybind key="W-space">
+      <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />
     </keybind>
     <keybind key="W-e">
-      <action name="Execute" command="nemo" />
+      <action name="Execute" command="env GDK_SCALE=2 GDK_DPI_SCALE=1.25 nemo" />
     </keybind>
     <keybind key="W-Return">
-      <action name="Execute" command="xfce4-terminal" />
+      <action name="Execute" command="env GDK_SCALE=2 GDK_DPI_SCALE=1.25 xfce4-terminal" />
     </keybind>
     <keybind key="A-Tab">
       <action name="NextWindow" />
@@ -77,7 +86,10 @@
       <action name="SnapToEdge" direction="right" />
     </keybind>
     <keybind key="C-S-Escape">
-      <action name="Execute" command="gnome-system-monitor" />
+      <action name="Execute" command="env GDK_SCALE=2 GDK_DPI_SCALE=1.25 gnome-system-monitor" />
+    </keybind>
+    <keybind key="Print">
+      <action name="Execute" command="sh -c 'grim /home/user/Pictures/screenshot-$(date +%Y%m%d-%H%M%S).png'" />
     </keybind>
   </keyboard>
 

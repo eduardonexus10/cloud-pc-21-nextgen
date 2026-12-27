@@ -73,6 +73,18 @@ static struct xkb_context *xkb_ctx = NULL;
 static struct xkb_keymap *xkb_km = NULL;
 static struct xkb_state *xkb_st = NULL;
 static int wl_failed_once = 0;
+static int meta_down_l = 0;
+static int meta_down_r = 0;
+static int meta_used_combo = 0;
+static int debug_enabled = -1;
+
+static int is_debug(void) {
+    if (debug_enabled < 0) {
+        const char *e = getenv("WLR_SHIM_DEBUG");
+        debug_enabled = (e && e[0] == '1') ? 1 : 0;
+    }
+    return debug_enabled;
+}
 
 struct uidev {
     int used;
@@ -311,6 +323,26 @@ static int ensure_wl_locked(void) {
     return 0;
 }
 
+static void send_wlr_key_locked(uint32_t ts, uint32_t evcode, int pressed) {
+    uint32_t st = pressed ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
+    zwp_virtual_keyboard_v1_key(vkbd, ts, evcode, st);
+    enum xkb_state_component changed =
+        xkb_state_update_key(xkb_st, evcode + 8, pressed ? XKB_KEY_DOWN : XKB_KEY_UP);
+    if (changed & (XKB_STATE_MODS_DEPRESSED | XKB_STATE_MODS_LATCHED |
+                   XKB_STATE_MODS_LOCKED | XKB_STATE_LAYOUT_EFFECTIVE) ||
+        evcode == KEY_LEFTSHIFT || evcode == KEY_RIGHTSHIFT ||
+        evcode == KEY_LEFTCTRL || evcode == KEY_RIGHTCTRL ||
+        evcode == KEY_LEFTALT || evcode == KEY_RIGHTALT ||
+        evcode == KEY_LEFTMETA || evcode == KEY_RIGHTMETA ||
+        evcode == KEY_CAPSLOCK || evcode == KEY_NUMLOCK) {
+        uint32_t dep = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_DEPRESSED);
+        uint32_t lat = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_LATCHED);
+        uint32_t lck = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_LOCKED);
+        uint32_t grp = xkb_state_serialize_layout(xkb_st, XKB_STATE_LAYOUT_EFFECTIVE);
+        zwp_virtual_keyboard_v1_modifiers(vkbd, dep, lat, lck, grp);
+    }
+}
+
 static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const struct input_absinfo *abs_y, const struct input_event *ev) {
     pthread_mutex_lock(&wl_mtx);
     if (ensure_wl_locked() != 0) { pthread_mutex_unlock(&wl_mtx); return; }
@@ -322,6 +354,7 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
             if (ev->code == BTN_LEFT || ev->code == BTN_RIGHT || ev->code == BTN_MIDDLE ||
                 ev->code == BTN_SIDE || ev->code == BTN_EXTRA ||
                 ev->code == BTN_BACK || ev->code == BTN_FORWARD) {
+                if (meta_down_l || meta_down_r) meta_used_combo = 1;
                 uint32_t btn = ev->code;
                 if (btn == BTN_BACK) btn = BTN_SIDE;
                 else if (btn == BTN_FORWARD) btn = BTN_EXTRA;
@@ -329,22 +362,38 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                 zwlr_virtual_pointer_v1_button(vptr, ts, btn, st);
                 zwlr_virtual_pointer_v1_frame(vptr);
                 wl_display_flush(wl_dpy);
+                wl_display_dispatch_pending(wl_dpy);
             } else if (ev->code >= 1 && ev->code <= 247) {
                 /* Wayland faz auto-repeat no compositor; ignora value == 2 */
                 if (ev->value == 2) break;
-                uint32_t st = ev->value ? WL_KEYBOARD_KEY_STATE_PRESSED : WL_KEYBOARD_KEY_STATE_RELEASED;
-                zwp_virtual_keyboard_v1_key(vkbd, ts, ev->code, st);
-                enum xkb_state_component changed =
-                    xkb_state_update_key(xkb_st, ev->code + 8, ev->value ? XKB_KEY_DOWN : XKB_KEY_UP);
-                if (changed & (XKB_STATE_MODS_DEPRESSED | XKB_STATE_MODS_LATCHED |
-                               XKB_STATE_MODS_LOCKED | XKB_STATE_LAYOUT_EFFECTIVE)) {
-                    uint32_t dep = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_DEPRESSED);
-                    uint32_t lat = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_LATCHED);
-                    uint32_t lck = xkb_state_serialize_mods(xkb_st, XKB_STATE_MODS_LOCKED);
-                    uint32_t grp = xkb_state_serialize_layout(xkb_st, XKB_STATE_LAYOUT_EFFECTIVE);
-                    zwp_virtual_keyboard_v1_modifiers(vkbd, dep, lat, lck, grp);
+                int pressed = ev->value ? 1 : 0;
+                int is_meta = (ev->code == KEY_LEFTMETA || ev->code == KEY_RIGHTMETA);
+                if (is_meta) {
+                    if (pressed) {
+                        if (!meta_down_l && !meta_down_r) meta_used_combo = 0;
+                        if (ev->code == KEY_LEFTMETA) meta_down_l = 1;
+                        else meta_down_r = 1;
+                        send_wlr_key_locked(ts, ev->code, 1);
+                    } else {
+                        int was_tap = (meta_down_l || meta_down_r) && !meta_used_combo;
+                        if (ev->code == KEY_LEFTMETA) meta_down_l = 0;
+                        else meta_down_r = 0;
+                        send_wlr_key_locked(ts, ev->code, 0);
+                        /* Tap puro em Win -> envia F23 para abrir/fechar Menu Iniciar fuzzel sem engolir W-* */
+                        if (was_tap && !meta_down_l && !meta_down_r) {
+                            send_wlr_key_locked(ts + 1, KEY_F23, 1);
+                            send_wlr_key_locked(ts + 2, KEY_F23, 0);
+                            if (is_debug()) shim_log("WIN_TAP -> F23\n");
+                        }
+                        if (!meta_down_l && !meta_down_r) meta_used_combo = 0;
+                    }
+                } else {
+                    if (pressed && (meta_down_l || meta_down_r)) meta_used_combo = 1;
+                    send_wlr_key_locked(ts, ev->code, pressed);
                 }
+                if (is_debug()) shim_log("KEY code=%u val=%d meta_l=%d meta_r=%d combo=%d\n", ev->code, ev->value, meta_down_l, meta_down_r, meta_used_combo);
                 wl_display_flush(wl_dpy);
+                wl_display_dispatch_pending(wl_dpy);
             }
             break;
         case EV_REL:
@@ -408,6 +457,7 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                 if (need_frame) {
                     zwlr_virtual_pointer_v1_frame(vptr);
                     wl_display_flush(wl_dpy);
+                    wl_display_dispatch_pending(wl_dpy);
                 }
             }
             break;
