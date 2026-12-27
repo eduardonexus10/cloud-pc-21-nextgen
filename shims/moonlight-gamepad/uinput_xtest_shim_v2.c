@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <pthread.h>
+#include <sys/time.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -226,8 +227,7 @@ static void *gp_accept_loop(void *arg) {
     return NULL;
 }
 
-static void gp_start(struct uidev *d) {
-    pthread_mutex_lock(&gp_mtx);
+static void gp_ensure_server_ready_locked(void) {
     if (!gp_shm) {
         int sfd = real_open(MGP_SHM_PATH, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
         if (sfd >= 0) {
@@ -238,17 +238,11 @@ static void gp_start(struct uidev *d) {
             }
             real_close(sfd);
         }
-    }
-    if (gp_shm) {
-        memset(gp_shm, 0, sizeof(*gp_shm));
-        mgp_init_x360_defaults(gp_shm);
-        for (int c = 0; c < ABS_CNT; c++) {
-            if (d->has_absinfo[c]) {
-                gp_shm->absinfo[c] = d->absinfo[c];
-                mgp_set_bit(gp_shm->abs_bits, sizeof(gp_shm->abs_bits), (unsigned int)c);
-            }
+        if (gp_shm && gp_shm->magic != MGP_MAGIC) {
+            memset(gp_shm, 0, sizeof(*gp_shm));
+            mgp_init_x360_defaults(gp_shm);
         }
-        gp_shm->connected = 1;
+        if (gp_shm) gp_shm->connected = 1;
     }
 
     if (gp_srv_fd < 0) {
@@ -273,40 +267,88 @@ static void gp_start(struct uidev *d) {
             }
         }
     }
+
+    if (real_access(MGP_DEV_PATH, F_OK) != 0) {
+        int mfd = real_open(MGP_DEV_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+        if (mfd >= 0) { fchmod(mfd, 0666); real_close(mfd); }
+    }
+}
+
+static void gp_ensure_server_ready(void) {
+    pthread_mutex_lock(&gp_mtx);
+    int was_ready = (gp_srv_fd >= 0 && gp_shm != NULL);
+    gp_ensure_server_ready_locked();
+    int now_ready = (gp_srv_fd >= 0 && gp_shm != NULL);
+    pthread_mutex_unlock(&gp_mtx);
+    if (!was_ready && now_ready) {
+        shim_log("GP_PREARM dev=%s sock=%s\n", MGP_DEV_PATH, MGP_SOCK_PATH);
+    }
+}
+
+static void gp_start(struct uidev *d) {
+    pthread_mutex_lock(&gp_mtx);
+    gp_ensure_server_ready_locked();
+    if (gp_shm) {
+        memset(gp_shm, 0, sizeof(*gp_shm));
+        mgp_init_x360_defaults(gp_shm);
+        for (int c = 0; c < ABS_CNT; c++) {
+            if (d->has_absinfo[c]) {
+                gp_shm->absinfo[c] = d->absinfo[c];
+                mgp_set_bit(gp_shm->abs_bits, sizeof(gp_shm->abs_bits), (unsigned int)c);
+            }
+        }
+        gp_shm->connected = 1;
+    }
     gp_active = 1;
     gp_owner_fd = d->fd;
     pthread_mutex_unlock(&gp_mtx);
-
-    int mfd = real_open(MGP_DEV_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    if (mfd >= 0) { fchmod(mfd, 0666); real_close(mfd); }
     shim_log("GP_START fd=%d name='%s' dev=%s\n", d->fd, d->name, MGP_DEV_PATH);
 }
 
 static void gp_stop_if_owner(int fd) {
-    pthread_t tid_to_join;
-    int do_join = 0;
+    /* Mantem socket/event31/clientes ativos para nao derrubar jogos em reconexoes do Moonlight/8BitDo */
+    struct input_event neutral[20];
+    size_t n = 0;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    static const unsigned int btns[] = {
+        BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,
+        BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE,
+        BTN_THUMBL, BTN_THUMBR
+    };
+    static const unsigned int axes[] = {
+        ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y
+    };
 
     pthread_mutex_lock(&gp_mtx);
     if (!gp_active || gp_owner_fd != fd) { pthread_mutex_unlock(&gp_mtx); return; }
     gp_active = 0;
     gp_owner_fd = -1;
-    if (gp_shm) gp_shm->connected = 0;
-    unlink(MGP_DEV_PATH);
+    if (gp_shm) {
+        memset(gp_shm->key_state, 0, sizeof(gp_shm->key_state));
+        for (size_t i = 0; i < sizeof(axes)/sizeof(axes[0]); i++) {
+            gp_shm->absinfo[axes[i]].value = 0;
+        }
+        gp_shm->connected = 1;
+    }
+    for (size_t i = 0; i < sizeof(btns)/sizeof(btns[0]); i++) {
+        neutral[n].time = tv; neutral[n].type = EV_KEY; neutral[n].code = (uint16_t)btns[i]; neutral[n].value = 0; n++;
+    }
+    for (size_t i = 0; i < sizeof(axes)/sizeof(axes[0]); i++) {
+        neutral[n].time = tv; neutral[n].type = EV_ABS; neutral[n].code = (uint16_t)axes[i]; neutral[n].value = 0; n++;
+    }
+    neutral[n].time = tv; neutral[n].type = EV_SYN; neutral[n].code = SYN_REPORT; neutral[n].value = 0; n++;
     for (int i = 0; i < MAX_CLIENTS; i++) {
-        if (gp_clients[i] >= 0) { real_close(gp_clients[i]); gp_clients[i] = -1; }
+        int cfd = gp_clients[i];
+        if (cfd < 0) continue;
+        ssize_t sent = send(cfd, neutral, n * sizeof(neutral[0]), MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            real_close(cfd);
+            gp_clients[i] = -1;
+        }
     }
-    if (gp_srv_fd >= 0) {
-        gp_accept_running = 0;
-        shutdown(gp_srv_fd, SHUT_RDWR);
-        real_close(gp_srv_fd);
-        gp_srv_fd = -1;
-        tid_to_join = gp_accept_tid;
-        do_join = 1;
-    }
-    unlink(MGP_SOCK_PATH);
     pthread_mutex_unlock(&gp_mtx);
-    if (do_join) pthread_join(tid_to_join, NULL);
-    shim_log("GP_STOP fd=%d\n", fd);
+    shim_log("GP_PAUSE fd=%d (socket persistente mantido)\n", fd);
 }
 
 static void gp_broadcast_events(const void *buf, size_t count) {
@@ -482,6 +524,7 @@ int ioctl(int fd, unsigned long request, ...) {
     }
 
     pthread_mutex_unlock(&dev_mtx);
+    if (request == UI_DEV_CREATE) gp_ensure_server_ready();
     if (trigger_gp_start) gp_start(&copy_for_gp);
     if (trigger_gp_stop) gp_stop_if_owner(fd);
     return rc;

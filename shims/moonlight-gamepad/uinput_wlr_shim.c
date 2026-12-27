@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <unistd.h>
 #include <dirent.h>
 #include <time.h>
@@ -15,6 +16,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <linux/uinput.h>
 #include <linux/input.h>
@@ -76,6 +78,8 @@ static int wl_failed_once = 0;
 static int meta_down_l = 0;
 static int meta_down_r = 0;
 static int meta_used_combo = 0;
+static uint8_t key_down[256];
+static uint32_t last_wl_ts = 0;
 static int debug_enabled = -1;
 
 static int is_debug(void) {
@@ -129,6 +133,66 @@ static uint32_t now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint32_t)((uint64_t)ts.tv_sec * 1000ULL + (uint64_t)ts.tv_nsec / 1000000ULL);
+}
+
+static uint32_t next_ts_locked(void) {
+    uint32_t ts = now_ms();
+    if (ts <= last_wl_ts) ts = last_wl_ts + 1;
+    last_wl_ts = ts;
+    return ts;
+}
+
+static void wl_flush_and_drain_locked(void) {
+    if (!wl_dpy) return;
+    int fd = wl_display_get_fd(wl_dpy);
+    for (int i = 0; i < 20; i++) {
+        int ret = wl_display_flush(wl_dpy);
+        if (ret >= 0) break;
+        if (errno != EAGAIN) break;
+        if (fd < 0) break;
+        struct pollfd pfd = { .fd = fd, .events = POLLOUT, .revents = 0 };
+        poll(&pfd, 1, 5);
+    }
+    if (wl_display_get_error(wl_dpy) != 0) return;
+    while (wl_display_prepare_read(wl_dpy) != 0) {
+        if (wl_display_dispatch_pending(wl_dpy) < 0) return;
+    }
+    if (fd >= 0) {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN, .revents = 0 };
+        int pr = poll(&pfd, 1, 0);
+        if (pr > 0 && (pfd.revents & POLLIN)) {
+            wl_display_read_events(wl_dpy);
+            wl_display_dispatch_pending(wl_dpy);
+        } else {
+            wl_display_cancel_read(wl_dpy);
+        }
+    } else {
+        wl_display_cancel_read(wl_dpy);
+    }
+}
+
+static void shim_log(const char *fmt, ...);
+static void send_wlr_key_locked(uint32_t ts, uint32_t evcode, int pressed);
+
+static void release_all_keys_locked(void) {
+    if (!wl_dpy || !vkbd || wl_display_get_error(wl_dpy) != 0) {
+        memset(key_down, 0, sizeof(key_down));
+        meta_down_l = meta_down_r = meta_used_combo = 0;
+        return;
+    }
+    int released = 0;
+    for (uint32_t c = 1; c <= 247; c++) {
+        if (key_down[c]) {
+            send_wlr_key_locked(next_ts_locked(), c, 0);
+            key_down[c] = 0;
+            released++;
+        }
+    }
+    meta_down_l = meta_down_r = meta_used_combo = 0;
+    if (released > 0) {
+        wl_flush_and_drain_locked();
+        if (is_debug()) shim_log("RELEASE_ALL_KEYS count=%d\n", released);
+    }
 }
 
 static void shim_log(const char *fmt, ...) {
@@ -215,6 +279,11 @@ static const struct wl_registry_listener reg_listener = {
 };
 
 static void wl_teardown_locked(void) {
+    if (wl_dpy && vkbd && wl_display_get_error(wl_dpy) == 0) {
+        release_all_keys_locked();
+    }
+    memset(key_down, 0, sizeof(key_down));
+    meta_down_l = meta_down_r = meta_used_combo = 0;
     if (xkb_st) { xkb_state_unref(xkb_st); xkb_st = NULL; }
     if (xkb_km) { xkb_keymap_unref(xkb_km); xkb_km = NULL; }
     if (xkb_ctx) { xkb_context_unref(xkb_ctx); xkb_ctx = NULL; }
@@ -348,7 +417,7 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
     if (ensure_wl_locked() != 0) { pthread_mutex_unlock(&wl_mtx); return; }
 
     struct wl_ptr_state *ps = &ptr_states[idx];
-    uint32_t ts = now_ms();
+    uint32_t ts = next_ts_locked();
     switch (ev->type) {
         case EV_KEY:
             if (ev->code == BTN_LEFT || ev->code == BTN_RIGHT || ev->code == BTN_MIDDLE ||
@@ -361,12 +430,21 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                 uint32_t st = ev->value ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED;
                 zwlr_virtual_pointer_v1_button(vptr, ts, btn, st);
                 zwlr_virtual_pointer_v1_frame(vptr);
-                wl_display_flush(wl_dpy);
-                wl_display_dispatch_pending(wl_dpy);
+                wl_flush_and_drain_locked();
             } else if (ev->code >= 1 && ev->code <= 247) {
                 /* Wayland faz auto-repeat no compositor; ignora value == 2 */
                 if (ev->value == 2) break;
                 int pressed = ev->value ? 1 : 0;
+                /* Deduplicacao estrita evita c->ccc e releases duplicados */
+                if (pressed && key_down[ev->code]) {
+                    if (is_debug()) shim_log("KEY_DUP_DROP code=%u val=1\n", ev->code);
+                    break;
+                }
+                if (!pressed && !key_down[ev->code]) {
+                    if (is_debug()) shim_log("KEY_DUP_DROP code=%u val=0\n", ev->code);
+                    break;
+                }
+                key_down[ev->code] = (uint8_t)pressed;
                 int is_meta = (ev->code == KEY_LEFTMETA || ev->code == KEY_RIGHTMETA);
                 if (is_meta) {
                     if (pressed) {
@@ -381,8 +459,8 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                         send_wlr_key_locked(ts, ev->code, 0);
                         /* Tap puro em Win -> envia F23 para abrir/fechar Menu Iniciar fuzzel sem engolir W-* */
                         if (was_tap && !meta_down_l && !meta_down_r) {
-                            send_wlr_key_locked(ts + 1, KEY_F23, 1);
-                            send_wlr_key_locked(ts + 2, KEY_F23, 0);
+                            send_wlr_key_locked(next_ts_locked(), KEY_F23, 1);
+                            send_wlr_key_locked(next_ts_locked(), KEY_F23, 0);
                             if (is_debug()) shim_log("WIN_TAP -> F23\n");
                         }
                         if (!meta_down_l && !meta_down_r) meta_used_combo = 0;
@@ -392,8 +470,7 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                     send_wlr_key_locked(ts, ev->code, pressed);
                 }
                 if (is_debug()) shim_log("KEY code=%u val=%d meta_l=%d meta_r=%d combo=%d\n", ev->code, ev->value, meta_down_l, meta_down_r, meta_used_combo);
-                wl_display_flush(wl_dpy);
-                wl_display_dispatch_pending(wl_dpy);
+                wl_flush_and_drain_locked();
             }
             break;
         case EV_REL:
@@ -408,13 +485,13 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                 zwlr_virtual_pointer_v1_axis_discrete(vptr, ts, WL_POINTER_AXIS_VERTICAL_SCROLL,
                                                       wl_fixed_from_double(-(double)ev->value * 15.0), -ev->value);
                 zwlr_virtual_pointer_v1_frame(vptr);
-                wl_display_flush(wl_dpy);
+                wl_flush_and_drain_locked();
             } else if (ev->code == REL_HWHEEL) {
                 zwlr_virtual_pointer_v1_axis_source(vptr, WL_POINTER_AXIS_SOURCE_WHEEL);
                 zwlr_virtual_pointer_v1_axis_discrete(vptr, ts, WL_POINTER_AXIS_HORIZONTAL_SCROLL,
                                                       wl_fixed_from_double(-(double)ev->value * 15.0), -ev->value);
                 zwlr_virtual_pointer_v1_frame(vptr);
-                wl_display_flush(wl_dpy);
+                wl_flush_and_drain_locked();
             }
             break;
         case EV_ABS:
@@ -456,8 +533,7 @@ static void handle_wlr_event(int idx, const struct input_absinfo *abs_x, const s
                 }
                 if (need_frame) {
                     zwlr_virtual_pointer_v1_frame(vptr);
-                    wl_display_flush(wl_dpy);
-                    wl_display_dispatch_pending(wl_dpy);
+                    wl_flush_and_drain_locked();
                 }
             }
             break;
@@ -522,8 +598,7 @@ static void *gp_accept_loop(void *arg) {
     return NULL;
 }
 
-static void gp_start(struct uidev *d) {
-    pthread_mutex_lock(&gp_mtx);
+static void gp_ensure_server_ready_locked(void) {
     if (!gp_shm) {
         int sfd = real_open(MGP_SHM_PATH, O_RDWR | O_CREAT | O_CLOEXEC, 0666);
         if (sfd >= 0) {
@@ -534,17 +609,11 @@ static void gp_start(struct uidev *d) {
             }
             real_close(sfd);
         }
-    }
-    if (gp_shm) {
-        memset(gp_shm, 0, sizeof(*gp_shm));
-        mgp_init_x360_defaults(gp_shm);
-        for (int c = 0; c < ABS_CNT; c++) {
-            if (d->has_absinfo[c]) {
-                gp_shm->absinfo[c] = d->absinfo[c];
-                mgp_set_bit(gp_shm->abs_bits, sizeof(gp_shm->abs_bits), (unsigned int)c);
-            }
+        if (gp_shm && gp_shm->magic != MGP_MAGIC) {
+            memset(gp_shm, 0, sizeof(*gp_shm));
+            mgp_init_x360_defaults(gp_shm);
         }
-        gp_shm->connected = 1;
+        if (gp_shm) gp_shm->connected = 1;
     }
 
     if (gp_srv_fd < 0) {
@@ -569,40 +638,88 @@ static void gp_start(struct uidev *d) {
             }
         }
     }
+
+    if (real_access(MGP_DEV_PATH, F_OK) != 0) {
+        int mfd = real_open(MGP_DEV_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
+        if (mfd >= 0) { fchmod(mfd, 0666); real_close(mfd); }
+    }
+}
+
+static void gp_ensure_server_ready(void) {
+    pthread_mutex_lock(&gp_mtx);
+    int was_ready = (gp_srv_fd >= 0 && gp_shm != NULL);
+    gp_ensure_server_ready_locked();
+    int now_ready = (gp_srv_fd >= 0 && gp_shm != NULL);
+    pthread_mutex_unlock(&gp_mtx);
+    if (!was_ready && now_ready) {
+        shim_log("GP_PREARM dev=%s sock=%s\n", MGP_DEV_PATH, MGP_SOCK_PATH);
+    }
+}
+
+static void gp_start(struct uidev *d) {
+    pthread_mutex_lock(&gp_mtx);
+    gp_ensure_server_ready_locked();
+    if (gp_shm) {
+        memset(gp_shm, 0, sizeof(*gp_shm));
+        mgp_init_x360_defaults(gp_shm);
+        for (int c = 0; c < ABS_CNT; c++) {
+            if (d->has_absinfo[c]) {
+                gp_shm->absinfo[c] = d->absinfo[c];
+                mgp_set_bit(gp_shm->abs_bits, sizeof(gp_shm->abs_bits), (unsigned int)c);
+            }
+        }
+        gp_shm->connected = 1;
+    }
     gp_active = 1;
     gp_owner_fd = d->fd;
     pthread_mutex_unlock(&gp_mtx);
-
-    int mfd = real_open(MGP_DEV_PATH, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    if (mfd >= 0) { fchmod(mfd, 0666); real_close(mfd); }
     shim_log("GP_START fd=%d name='%s' dev=%s\n", d->fd, d->name, MGP_DEV_PATH);
 }
 
 static void gp_stop_if_owner(int fd) {
-    pthread_t tid_to_join;
-    int do_join = 0;
+    /* Mantem socket/event31/clientes ativos para nao derrubar jogos em reconexoes do Moonlight/8BitDo */
+    struct input_event neutral[20];
+    size_t n = 0;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    static const unsigned int btns[] = {
+        BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST,
+        BTN_TL, BTN_TR, BTN_SELECT, BTN_START, BTN_MODE,
+        BTN_THUMBL, BTN_THUMBR
+    };
+    static const unsigned int axes[] = {
+        ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X, ABS_HAT0Y
+    };
 
     pthread_mutex_lock(&gp_mtx);
     if (!gp_active || gp_owner_fd != fd) { pthread_mutex_unlock(&gp_mtx); return; }
     gp_active = 0;
     gp_owner_fd = -1;
-    if (gp_shm) gp_shm->connected = 0;
-    unlink(MGP_DEV_PATH);
+    if (gp_shm) {
+        memset(gp_shm->key_state, 0, sizeof(gp_shm->key_state));
+        for (size_t i = 0; i < sizeof(axes)/sizeof(axes[0]); i++) {
+            gp_shm->absinfo[axes[i]].value = 0;
+        }
+        gp_shm->connected = 1;
+    }
+    for (size_t i = 0; i < sizeof(btns)/sizeof(btns[0]); i++) {
+        neutral[n].time = tv; neutral[n].type = EV_KEY; neutral[n].code = (uint16_t)btns[i]; neutral[n].value = 0; n++;
+    }
+    for (size_t i = 0; i < sizeof(axes)/sizeof(axes[0]); i++) {
+        neutral[n].time = tv; neutral[n].type = EV_ABS; neutral[n].code = (uint16_t)axes[i]; neutral[n].value = 0; n++;
+    }
+    neutral[n].time = tv; neutral[n].type = EV_SYN; neutral[n].code = SYN_REPORT; neutral[n].value = 0; n++;
     for (int i = 0; i < MAX_CLIENTS; i++) {
-        if (gp_clients[i] >= 0) { real_close(gp_clients[i]); gp_clients[i] = -1; }
+        int cfd = gp_clients[i];
+        if (cfd < 0) continue;
+        ssize_t sent = send(cfd, neutral, n * sizeof(neutral[0]), MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (sent < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+            real_close(cfd);
+            gp_clients[i] = -1;
+        }
     }
-    if (gp_srv_fd >= 0) {
-        gp_accept_running = 0;
-        shutdown(gp_srv_fd, SHUT_RDWR);
-        real_close(gp_srv_fd);
-        gp_srv_fd = -1;
-        tid_to_join = gp_accept_tid;
-        do_join = 1;
-    }
-    unlink(MGP_SOCK_PATH);
     pthread_mutex_unlock(&gp_mtx);
-    if (do_join) pthread_join(tid_to_join, NULL);
-    shim_log("GP_STOP fd=%d\n", fd);
+    shim_log("GP_PAUSE fd=%d (socket persistente mantido)\n", fd);
 }
 
 static void gp_broadcast_events(const void *buf, size_t count) {
@@ -687,7 +804,7 @@ int ioctl(int fd, unsigned long request, ...) {
     struct uidev *d = find_dev_locked(fd);
     if (!d) { pthread_mutex_unlock(&dev_mtx); return real_ioctl(fd, request, arg); }
 
-    int rc = 0, trigger_gp_start = 0, trigger_gp_stop = 0;
+    int rc = 0, trigger_gp_start = 0, trigger_gp_stop = 0, trigger_kbd_release = 0;
     struct uidev copy_for_gp;
 
     switch (request) {
@@ -702,6 +819,7 @@ int ioctl(int fd, unsigned long request, ...) {
         case UI_DEV_DESTROY:
             d->created = 0;
             if (d->is_gamepad) trigger_gp_stop = 1;
+            if (d->has_kbd_keys) trigger_kbd_release = 1;
             break;
         case UI_DEV_SETUP: {
             const struct uinput_setup *us = (const struct uinput_setup *)arg;
@@ -778,8 +896,14 @@ int ioctl(int fd, unsigned long request, ...) {
     }
 
     pthread_mutex_unlock(&dev_mtx);
+    if (request == UI_DEV_CREATE) gp_ensure_server_ready();
     if (trigger_gp_start) gp_start(&copy_for_gp);
     if (trigger_gp_stop) gp_stop_if_owner(fd);
+    if (trigger_kbd_release) {
+        pthread_mutex_lock(&wl_mtx);
+        release_all_keys_locked();
+        pthread_mutex_unlock(&wl_mtx);
+    }
     return rc;
 }
 
@@ -836,12 +960,13 @@ int close(int fd) {
     struct uidev *d = find_dev_locked(fd);
     if (!d) { pthread_mutex_unlock(&dev_mtx); return real_close(fd); }
     int idx = (int)(d - devs);
-    int rfd = d->fd, wfd = d->write_end, is_gp = d->is_gamepad;
+    int rfd = d->fd, wfd = d->write_end, is_gp = d->is_gamepad, has_kbd = d->has_kbd_keys;
     d->used = 0; d->fd = -1; d->write_end = -1;
     pthread_mutex_unlock(&dev_mtx);
 
     pthread_mutex_lock(&wl_mtx);
     memset(&ptr_states[idx], 0, sizeof(ptr_states[idx]));
+    if (has_kbd) release_all_keys_locked();
     pthread_mutex_unlock(&wl_mtx);
 
     if (is_gp) gp_stop_if_owner(rfd);

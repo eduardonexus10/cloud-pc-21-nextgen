@@ -57,6 +57,8 @@ rm -f /run/user/1001/wayland-0 /run/user/1001/wayland-0.lock
   done
 ) &
 
+cd /home/user 2>/dev/null || true
+
 exec runuser -u user -- env -i \
   HOME=/home/user \
   USER=user \

@@ -38,6 +38,8 @@ for k, v in {
     "audio_sink": "sink-sunshine-stereo",
     "gamepad": "x360",
     "fec_percentage": "20",
+    "key_repeat_delay": "600",
+    "key_repeat_frequency": "20",
 }.items():
     if k not in kv:
         order.append(k)

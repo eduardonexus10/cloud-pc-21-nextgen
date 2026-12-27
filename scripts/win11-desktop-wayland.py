@@ -360,14 +360,18 @@ class Win11Desktop(Gtk.Window):
     def launch_item(self, item):
         cmd = FIELD_CODES_RE.sub("", item["exec"]).strip()
         if item["terminal"]:
-            cmd = f"env GDK_SCALE=2 GDK_DPI_SCALE=1.25 xfce4-terminal -e {shlex.quote(cmd)}"
-        # Games e wrappers proprios cuidam do proprio DPI; apps GTK comuns herdam 2.5x via shell wrapper
+            cmd = f"env GDK_SCALE=2 GDK_DPI_SCALE=1.25 QT_SCALE_FACTOR=2.5 xfce4-terminal -e {shlex.quote(cmd)}"
+        # Games e wrappers proprios cuidam do proprio DPI; apps GTK/Qt comuns recebem 2.5x (nao herdam 1 do desktop)
+        child_env = os.environ.copy()
+        child_env["GDK_SCALE"] = "2"
+        child_env["GDK_DPI_SCALE"] = "1.25"
+        child_env["QT_SCALE_FACTOR"] = "2.5"
         env_prefix = (
             "[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true; "
             "[ -f /home/user/.config/win11-scale.conf ] && . /home/user/.config/win11-scale.conf || true; "
             f"nohup sh -c {shlex.quote(cmd)} >/dev/null 2>&1 &"
         )
-        subprocess.Popen(["/bin/bash", "-lc", env_prefix], start_new_session=True)
+        subprocess.Popen(["/bin/bash", "-lc", env_prefix], cwd=HOME, env=child_env, start_new_session=True)
 
     def on_tile_click(self, widget, event, item):
         if event.button == 1:
@@ -407,18 +411,28 @@ class Win11Desktop(Gtk.Window):
 
     def show_bg_menu(self, event):
         menu = Gtk.Menu()
+        child_env = os.environ.copy()
+        child_env["GDK_SCALE"] = "2"
+        child_env["GDK_DPI_SCALE"] = "1.25"
+        child_env["QT_SCALE_FACTOR"] = "2.5"
         actions = [
             ("Atualizar ícones", lambda *_: self.populate()),
             ("Abrir Terminal", lambda *_: subprocess.Popen(
-                ["/bin/bash", "-lc", "env GDK_SCALE=2 GDK_DPI_SCALE=1.25 xfce4-terminal >/dev/null 2>&1 &"],
+                ["/bin/bash", "-lc", "env GDK_SCALE=2 GDK_DPI_SCALE=1.25 QT_SCALE_FACTOR=2.5 xfce4-terminal >/dev/null 2>&1 &"],
+                cwd=HOME,
+                env=child_env,
                 start_new_session=True,
             )),
             ("Abrir Pasta Pessoal", lambda *_: subprocess.Popen(
-                ["/bin/bash", "-lc", "env GDK_SCALE=2 GDK_DPI_SCALE=1.25 nemo >/dev/null 2>&1 &"],
+                ["/bin/bash", "-lc", "env GDK_SCALE=2 GDK_DPI_SCALE=1.25 QT_SCALE_FACTOR=2.5 nemo >/dev/null 2>&1 &"],
+                cwd=HOME,
+                env=child_env,
                 start_new_session=True,
             )),
             ("Alternar 4K / 1080p", lambda *_: subprocess.Popen(
                 ["/bin/bash", "-lc", "/usr/local/bin/sunshine-wlr-prep.sh toggle >/dev/null 2>&1 &"],
+                cwd=HOME,
+                env=child_env,
                 start_new_session=True,
             )),
         ]

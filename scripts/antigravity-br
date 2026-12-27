@@ -1,0 +1,24 @@
+#!/bin/bash
+[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
+export HOME=/home/user
+export USER=user
+export LOGNAME=user
+export DISPLAY="${DISPLAY:-:21}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
+fi
+export XDG_CONFIG_HOME="$HOME/.config"
+export XDG_CACHE_HOME="$HOME/.cache"
+export XDG_DATA_HOME="$HOME/.local/share"
+export BROWSER=/usr/local/bin/chrome-fix
+export LP_NUM_THREADS=1
+[ -f "$HOME/.config/win11-scale.conf" ] && . "$HOME/.config/win11-scale.conf"
+if [ ! -r . ] || [ ! -x . ]; then
+  cd "$HOME" 2>/dev/null || cd /tmp
+fi
+# Limpa Singleton* orfaos quando nenhum processo Antigravity estiver rodando
+if ! pgrep -u "$(id -u)" -f '/Applications/Antigravity-x64/antigravity($| )' >/dev/null 2>&1; then
+  rm -f "$HOME/.config/Antigravity/SingletonLock" "$HOME/.config/Antigravity/SingletonSocket" "$HOME/.config/Antigravity/SingletonCookie"
+fi
+exec "/home/user/Applications/Antigravity-x64/antigravity" --no-sandbox --password-store=basic --disable-gpu --disable-dev-shm-usage --num-raster-threads=1 --force-device-scale-factor="${AGY_SCALE:-2.30}" "$@"

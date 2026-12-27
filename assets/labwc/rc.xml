@@ -40,8 +40,8 @@
 
   <keyboard>
     <default />
-    <repeatRate>35</repeatRate>
-    <repeatDelay>400</repeatDelay>
+    <repeatRate>25</repeatRate>
+    <repeatDelay>550</repeatDelay>
     <!-- Tap puro de Win envia KEY_F23 (keysym XF86TouchpadOff no layout BR) -> abre/fecha Menu Iniciar fuzzel sem engolir W-* -->
     <keybind key="XF86TouchpadOff">
       <action name="Execute" command="sh -c 'pkill -x fuzzel || fuzzel --config /home/user/.config/fuzzel/fuzzel.ini'" />

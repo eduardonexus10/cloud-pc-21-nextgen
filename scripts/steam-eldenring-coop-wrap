@@ -23,9 +23,13 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
-export DISPLAY=:21
+[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
+export DISPLAY="${DISPLAY:-:21}"
 export XDG_RUNTIME_DIR=/run/user/1001
 export PULSE_SERVER=unix:/run/user/1001/pulse/native
+export MANGOHUD="${MANGOHUD:-1}"
+export MANGOHUD_CONFIGFILE="/home/user/.config/MangoHud/MangoHud.conf"
+unset GDK_SCALE GDK_DPI_SCALE QT_SCALE_FACTOR PROTON_ENABLE_WAYLAND
 export SteamAppId=480
 export SteamGameId=480
 export WINEDLLOVERRIDES="OnlineFix64=n,b"

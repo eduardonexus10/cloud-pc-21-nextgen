@@ -180,7 +180,8 @@ export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 export __NV_PRIME_RENDER_OFFLOAD=1
 export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __GL_SYNC_TO_VBLANK=0
-export MANGOHUD="${MANGOHUD:-0}"
+export MANGOHUD="${MANGOHUD:-1}"
+export MANGOHUD_CONFIGFILE="/home/user/.config/MangoHud/MangoHud.conf"
 unset GDK_SCALE GDK_DPI_SCALE QT_SCALE_FACTOR
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${ELDENRING_WAYLAND:-0}" = "1" ]; then
     export PROTON_ENABLE_WAYLAND=1
@@ -216,5 +217,21 @@ export SteamGameId="480"
 export STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/debian-installation"
 export STEAM_COMPAT_DATA_PATH="$HOME/.steam/debian-installation/steamapps/compatdata/1245620"
 export WINEDLLOVERRIDES="OnlineFix64=n,b"
+
+# Auto-cura do wineserver: se winedevice.exe ficou vivo sem virtual_gamepad_evdev.so, reinicia limpo
+if [ -f /usr/local/lib/virtual_gamepad_evdev.so ] && ! pgrep -f 'Game/eldenring\.exe$' >/dev/null 2>&1; then
+    NEED_WS_RESET=0
+    for wp in $(pgrep -u "$(id -u)" -f 'winedevice\.exe' 2>/dev/null); do
+        if [ -r "/proc/$wp/maps" ] && ! grep -q "virtual_gamepad_evdev\.so" "/proc/$wp/maps" 2>/dev/null; then
+            NEED_WS_RESET=1
+            break
+        fi
+    done
+    if [ "$NEED_WS_RESET" -eq 1 ]; then
+        WS_BIN="$(dirname "$PROTON")/files/bin/wineserver"
+        [ -x "$WS_BIN" ] && WINEPREFIX="$STEAM_COMPAT_DATA_PATH/pfx" "$WS_BIN" -k >/dev/null 2>&1 || true
+        sleep 1
+    fi
+fi
 
 exec "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe

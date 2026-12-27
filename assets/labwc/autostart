@@ -1,8 +1,49 @@
 #!/bin/sh
 # Autostart do labwc Win11 Wayland (100% POSIX dash-safe: labwc invoca via /bin/sh)
 # Monitor fica em 4K nativo (scale 1.0) para jogos; interface desktop usa proporcao Full HD @ 125% (tela 15", ~2.5x).
+cd /home/user 2>/dev/null || cd /tmp
 
-mkdir -p /home/user/.config/gtk-3.0 /home/user/.config/gtk-4.0
+mkdir -p /home/user/.config/gtk-3.0 /home/user/.config/gtk-4.0 /home/user/.local/share/icons/hicolor/256x256/apps /home/user/.local/share/icons/Win11-dark/apps/scalable
+if [ ! -f /home/user/.config/win11-scale.conf ]; then
+  cat > /home/user/.config/win11-scale.conf <<'SCALE'
+# Escala 4K HiDPI (3840x2160) mantendo proporcoes identicas ao Full HD (1920x1080 @ 125%)
+SCALE_PROFILE="4k-fhd"
+GDK_SCALE=2
+GDK_DPI_SCALE=1.25
+GDK_WINDOW_SCALE=2
+XFT_DPI=120
+QT_AUTO_SCREEN_SCALE_FACTOR=0
+QT_ENABLE_HIGHDPI_SCALING=1
+QT_SCALE_FACTOR=2.5
+QT_SCALE_FACTOR_ROUNDING_POLICY=PassThrough
+QT_FONT_DPI=120
+CURSOR_SIZE=56
+CHROME_SCALE=2.40
+AGY_SCALE=2.30
+STEAM_SCALE=2.50
+DISCORD_SCALE=2.40
+OPENCHAMBER_SCALE=2.30
+SCALE
+fi
+
+# Alias de icone para Elden Ring Seamless Co-op (AppID 480) na barra de tarefas
+ER_ICON="/home/user/.local/share/icons/hicolor/256x256/apps/steam_icon_1245620.png"
+if [ -f "$ER_ICON" ]; then
+  ln -sfn "$ER_ICON" /home/user/.local/share/icons/hicolor/256x256/apps/steam_app_480.png 2>/dev/null || true
+  ln -sfn "$ER_ICON" /home/user/.local/share/icons/Win11-dark/apps/scalable/steam_app_480.png 2>/dev/null || true
+  ln -sfn "$ER_ICON" /home/user/.local/share/icons/steam_app_480.png 2>/dev/null || true
+  mkdir -p /home/user/.local/share/applications
+  cat > /home/user/.local/share/applications/steam_app_480.desktop <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=ELDEN RING (Seamless Co-op)
+Exec=/home/user/jogar-seamless.sh
+Icon=$ER_ICON
+Terminal=false
+NoDisplay=true
+StartupWMClass=steam_app_480
+DESKTOP
+fi
 cat > /home/user/.config/gtk-3.0/settings.ini <<'GTK3'
 [Settings]
 gtk-theme-name=Fluent-round-Dark
@@ -70,4 +111,8 @@ if [ -x /usr/local/bin/win11-desktop-wayland.py ]; then
   GDK_SCALE=1 GDK_DPI_SCALE=1 python3 /usr/local/bin/win11-desktop-wayland.py >/home/user/win11-desktop.log 2>&1 &
 fi
 
-GDK_SCALE=1 GDK_DPI_SCALE=1 waybar -c /home/user/.config/waybar/config -s /home/user/.config/waybar/style.css >/home/user/waybar.log 2>&1 &
+if [ -x /usr/local/bin/waybar-fullscreen-guard.py ]; then
+  python3 /usr/local/bin/waybar-fullscreen-guard.py >/home/user/waybar-guard.log 2>&1 &
+else
+  GDK_SCALE=1 GDK_DPI_SCALE=1 waybar -c /home/user/.config/waybar/config -s /home/user/.config/waybar/style.css >/home/user/waybar.log 2>&1 &
+fi

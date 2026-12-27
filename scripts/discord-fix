@@ -81,6 +81,15 @@ if [ -z "${DISCORD_PID:-}" ]; then
   rm -f "$HOME/.config/discord/SingletonLock" "$HOME/.config/discord/SingletonSocket" "$HOME/.config/discord/SingletonCookie"
 fi
 
+# Auto-cura de instalacao incompleta do updater (symlink quebrado sem apagar Cookies/sessao)
+if [ -L "$HOME/.config/discord/Discord" ] && [ ! -e "$HOME/.config/discord/Discord" ]; then
+  rm -rf "$HOME/.config/discord/Discord" \
+         "$HOME/.config/discord/installer.db" \
+         "$HOME/.config/discord/install-state" \
+         "$HOME/.config/discord"/.app-*.installing \
+         "$HOME/.config/discord/download-app"
+fi
+
 # Container sem SUID sandbox: passa --no-sandbox e limita threads de rasterizacao
 EXTRA_FLAGS=()
 # So desabilita /dev/shm se estiver ausente ou menor que 512 MB (524288 KB)
@@ -90,4 +99,4 @@ if ! [[ "${SHM_TOTAL_KB:-0}" =~ ^[0-9]+$ ]] || [ "${SHM_TOTAL_KB:-0}" -lt 524288
   EXTRA_FLAGS+=(--disable-dev-shm-usage)
 fi
 
-exec /usr/share/discord/discord --no-sandbox --password-store=basic --num-raster-threads=1 "${EXTRA_FLAGS[@]}" "$@"
+exec /usr/share/discord/discord --no-sandbox --password-store=basic --num-raster-threads=1 --force-device-scale-factor="${DISCORD_SCALE:-2.40}" "${EXTRA_FLAGS[@]}" "$@"

@@ -29,7 +29,7 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       pipewire pipewire-audio-client-libraries wireplumber libspa-0.2-modules pulseaudio-utils \
       vulkan-tools libvulkan1 libvulkan1:i386 libgl1 libgl1:i386 mesa-utils libxnvctrl0 vkbasalt gamemode \
       libcap2-bin iproute2 \
-      labwc wlr-randr waybar swaybg xwayland grim fuzzel wofi \
+      labwc wlr-randr waybar swaybg xwayland grim fuzzel wofi wl-clipboard \
       gir1.2-gtklayershell-0.1 python3-gi python3-gi-cairo gir1.2-gtk-3.0 \
       libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev \
     && locale-gen pt_BR.UTF-8 en_US.UTF-8 \
@@ -226,10 +226,13 @@ COPY assets/labwc/ /home/user/.config/labwc/
 COPY assets/waybar/ /home/user/.config/waybar/
 COPY assets/fuzzel/ /home/user/.config/fuzzel/
 COPY assets/wofi/ /home/user/.config/wofi/
+COPY assets/mangohud/MangoHud.conf /home/user/.config/MangoHud/MangoHud.conf
 COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
 COPY scripts/start-labwc-wayland.sh /usr/local/bin/start-labwc-wayland.sh
 COPY scripts/sunshine-wlr-prep.sh /usr/local/bin/sunshine-wlr-prep.sh
 COPY scripts/win11-desktop-wayland.py /usr/local/bin/win11-desktop-wayland.py
+COPY scripts/waybar-fullscreen-guard.py /usr/local/bin/waybar-fullscreen-guard.py
+COPY scripts/antigravity-br /home/user/.local/bin/antigravity-br
 COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
 COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
 COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
@@ -272,7 +275,7 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
     printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
     chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
     printf 'CLOUDPC_BACKEND=wayland\n' > /etc/cloudpc-backend.conf && \
-    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-labwc-wayland.sh /usr/local/bin/sunshine-wlr-prep.sh /usr/local/bin/win11-desktop-wayland.py /home/user/.config/labwc/autostart /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
+    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-labwc-wayland.sh /usr/local/bin/sunshine-wlr-prep.sh /usr/local/bin/win11-desktop-wayland.py /usr/local/bin/waybar-fullscreen-guard.py /home/user/.local/bin/antigravity-br /home/user/.config/labwc/autostart /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
       /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh /usr/local/bin/mic-bridge-vm.py \
       /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
       /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
@@ -280,8 +283,8 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
       /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
       /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/jogar-eldenring.sh /home/user/voltar-steam-slssteam.sh \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
-    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/.config/labwc /home/user/.config/waybar /home/user/.config/fuzzel /home/user/.config/wofi /home/user/Pictures/Wallpapers /home/user/.local/share/icons && \
-    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4 /home/user/.config/labwc /home/user/.config/waybar /home/user/.config/fuzzel /home/user/.config/wofi /home/user/*.sh /home/user/.local/share/steamrt-bypass
+    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/.config/labwc /home/user/.config/waybar /home/user/.config/fuzzel /home/user/.config/wofi /home/user/.config/MangoHud /home/user/.local/bin /home/user/Pictures/Wallpapers /home/user/.local/share/icons && \
+    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.local/bin /home/user/.config/xfce4 /home/user/.config/labwc /home/user/.config/waybar /home/user/.config/fuzzel /home/user/.config/wofi /home/user/.config/MangoHud /home/user/*.sh /home/user/.local/share/steamrt-bypass
 
 EXPOSE 22/tcp 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 41641/udp
 ENTRYPOINT ["/usr/local/bin/entrypoint-cloud21.sh"]
