@@ -1,7 +1,7 @@
 #!/bin/bash
 # build-wayland-explicit-sync.sh — Compila stack Wayland Explicit Sync 100% nativo em /opt/wayland-es
 # wayland 1.23.1 + pixman 0.43.4 + libdisplay-info 0.2.0 + xorgproto 2024.1 + Xwayland 24.1.6 + wlroots 0.19.0 + labwc 0.9.2
-# Isolado em /opt/wayland-es para nao quebrar pacotes do sistema Ubuntu 24.04.
+# Usa tarballs oficiais (CDN/releases/xorg/cairo) + fallback git shallow clone para evitar HTTP 429 do GitLab.
 set -euo pipefail
 
 PREFIX="/opt/wayland-es"
@@ -17,7 +17,7 @@ printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "20";\nAcquire::https
 if ! command -v meson >/dev/null 2>&1 || ! [ -f /usr/include/xkbcommon/xkbcommon.h ] || ! [ -f /usr/include/libdrm/drm.h ] || ! [ -f /usr/include/gcrypt.h ] || ! pkg-config --exists dri 2>/dev/null; then
   apt-get update -qq
   PKGS=(
-    meson ninja-build pkg-config cmake flex bison python3-mako curl tar xz-utils
+    meson ninja-build pkg-config cmake flex bison python3-mako curl git tar xz-utils
     libpixman-1-dev libexpat1-dev libffi-dev libxml2-dev libdrm-dev wayland-protocols
     libgbm-dev libegl-dev libgles2-mesa-dev mesa-common-dev libvulkan-dev glslang-tools
     libinput-dev libseat-dev libxkbcommon-dev liblcms2-dev libliftoff-dev
@@ -49,25 +49,41 @@ export CFLAGS="-O2"
 fetch_extract() {
   local name="$1"; shift
   local ok=0
-  rm -rf "${BUILD_ROOT}/${name}" "${BUILD_ROOT}/${name}.tar.gz"
-  for url in "$@"; do
-    echo "  -> Baixando ${name} (${url})..."
-    if curl -fsSL --retry 3 --retry-delay 4 --retry-all-errors "$url" -o "${BUILD_ROOT}/${name}.tar.gz"; then
-      ok=1
-      break
+  rm -rf "${BUILD_ROOT}/${name}" "${BUILD_ROOT}/${name}.tar"
+  for src in "$@"; do
+    if [[ "$src" == git::* ]]; then
+      local rest="${src#git::}"
+      local tag="${rest%%::*}"
+      local repo="${rest#*::}"
+      echo "  -> Clonando ${name} (${repo} @ ${tag})..."
+      rm -rf "${BUILD_ROOT}/${name}"
+      if git clone --depth 1 --branch "$tag" "$repo" "${BUILD_ROOT}/${name}"; then
+        ok=1
+        break
+      fi
+    else
+      echo "  -> Baixando ${name} (${src})..."
+      if curl -fsSL --retry 3 --retry-delay 4 --retry-all-errors "$src" -o "${BUILD_ROOT}/${name}.tar"; then
+        mkdir -p "${BUILD_ROOT}/${name}"
+        if tar -xf "${BUILD_ROOT}/${name}.tar" -C "${BUILD_ROOT}/${name}" --strip-components=1; then
+          rm -f "${BUILD_ROOT}/${name}.tar"
+          ok=1
+          break
+        fi
+        rm -rf "${BUILD_ROOT}/${name}" "${BUILD_ROOT}/${name}.tar"
+      fi
     fi
   done
   test "$ok" -eq 1
-  mkdir -p "${BUILD_ROOT}/${name}"
-  tar -xzf "${BUILD_ROOT}/${name}.tar.gz" -C "${BUILD_ROOT}/${name}" --strip-components=1
-  rm -f "${BUILD_ROOT}/${name}.tar.gz"
 }
 
 echo "=== [2/8] wayland 1.23.1 ==="
 if pkg-config --atleast-version=1.23.1 wayland-server 2>/dev/null; then
   echo "  Ja instalado: wayland-server $(pkg-config --modversion wayland-server)"
 else
-  fetch_extract wayland "https://gitlab.freedesktop.org/wayland/wayland/-/archive/1.23.1/wayland-1.23.1.tar.gz"
+  fetch_extract wayland \
+    "https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.23.1/downloads/wayland-1.23.1.tar.xz" \
+    "git::1.23.1::https://gitlab.freedesktop.org/wayland/wayland.git"
   meson setup "${BUILD_ROOT}/wayland/build" "${BUILD_ROOT}/wayland" \
     --prefix="$PREFIX" --libdir=lib --buildtype=release \
     -Ddocumentation=false -Dtests=false -Ddtd_validation=false
@@ -79,7 +95,9 @@ echo "=== [3/8] pixman 0.43.4 (exigido por wlroots 0.19.0 >= 0.43.0) ==="
 if pkg-config --atleast-version=0.43.0 pixman-1 2>/dev/null; then
   echo "  Ja instalado: pixman-1 $(pkg-config --modversion pixman-1)"
 else
-  fetch_extract pixman "https://gitlab.freedesktop.org/pixman/pixman/-/archive/pixman-0.43.4/pixman-pixman-0.43.4.tar.gz"
+  fetch_extract pixman \
+    "https://www.cairographics.org/releases/pixman-0.43.4.tar.gz" \
+    "git::pixman-0.43.4::https://gitlab.freedesktop.org/pixman/pixman.git"
   meson setup "${BUILD_ROOT}/pixman/build" "${BUILD_ROOT}/pixman" \
     --prefix="$PREFIX" --libdir=lib --buildtype=release \
     -Dtests=disabled -Ddemos=disabled
@@ -91,7 +109,9 @@ echo "=== [4/8] libdisplay-info 0.2.0 ==="
 if pkg-config --atleast-version=0.2.0 libdisplay-info 2>/dev/null; then
   echo "  Ja instalado: libdisplay-info $(pkg-config --modversion libdisplay-info)"
 else
-  fetch_extract libdisplay-info "https://gitlab.freedesktop.org/emersion/libdisplay-info/-/archive/0.2.0/libdisplay-info-0.2.0.tar.gz"
+  fetch_extract libdisplay-info \
+    "https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.2.0/downloads/libdisplay-info-0.2.0.tar.xz" \
+    "git::0.2.0::https://gitlab.freedesktop.org/emersion/libdisplay-info.git"
   meson setup "${BUILD_ROOT}/libdisplay-info/build" "${BUILD_ROOT}/libdisplay-info" \
     --prefix="$PREFIX" --libdir=lib --buildtype=release
   ninja -C "${BUILD_ROOT}/libdisplay-info/build" -j"$JOBS"
@@ -102,7 +122,9 @@ echo "=== [5/8] xorgproto 2024.1 (presentproto >= 1.4, dri3proto >= 1.4) ==="
 if pkg-config --atleast-version=1.4 presentproto 2>/dev/null && pkg-config --atleast-version=1.4 dri3proto 2>/dev/null; then
   echo "  Ja instalado: presentproto $(pkg-config --modversion presentproto), dri3proto $(pkg-config --modversion dri3proto)"
 else
-  fetch_extract xorgproto "https://gitlab.freedesktop.org/xorg/proto/xorgproto/-/archive/xorgproto-2024.1/xorgproto-xorgproto-2024.1.tar.gz"
+  fetch_extract xorgproto \
+    "https://xorg.freedesktop.org/archive/individual/proto/xorgproto-2024.1.tar.xz" \
+    "https://archive.ubuntu.com/ubuntu/pool/main/x/xorgproto/xorgproto_2024.1.orig.tar.gz"
   meson setup "${BUILD_ROOT}/xorgproto/build" "${BUILD_ROOT}/xorgproto" \
     --prefix="$PREFIX" --libdir=lib --buildtype=release
   ninja -C "${BUILD_ROOT}/xorgproto/build" -j"$JOBS"
@@ -113,7 +135,9 @@ echo "=== [6/8] Xwayland 24.1.6 (Explicit Sync) ==="
 if [ -x "${PREFIX}/bin/Xwayland" ]; then
   echo "  Ja instalado: ${PREFIX}/bin/Xwayland"
 else
-  fetch_extract xwayland "https://gitlab.freedesktop.org/xorg/xserver/-/archive/xwayland-24.1.6/xserver-xwayland-24.1.6.tar.gz"
+  fetch_extract xwayland \
+    "https://xorg.freedesktop.org/archive/individual/xserver/xwayland-24.1.6.tar.xz" \
+    "https://archive.ubuntu.com/ubuntu/pool/main/x/xwayland/xwayland_24.1.6.orig.tar.xz"
   meson setup "${BUILD_ROOT}/xwayland/build" "${BUILD_ROOT}/xwayland" \
     --prefix="$PREFIX" --libdir=lib --buildtype=release \
     -Dxvfb=false -Dglamor=true -Ddri3=true -Dxselinux=false -Ddocs=false -Ddevel-docs=false \
@@ -129,8 +153,7 @@ if pkg-config --atleast-version=0.19.0 wlroots-0.19 2>/dev/null; then
 else
   fetch_extract wlroots \
     "https://gitlab.freedesktop.org/wlroots/wlroots/-/releases/0.19.0/downloads/wlroots-0.19.0.tar.gz" \
-    "https://github.com/swaywm/wlroots/archive/refs/tags/0.19.0.tar.gz" \
-    "https://gitlab.freedesktop.org/wlroots/wlroots/-/archive/0.19.0/wlroots-0.19.0.tar.gz"
+    "git::0.19.0::https://gitlab.freedesktop.org/wlroots/wlroots.git"
   WLR_RENDERERS="gles2"
   if pkg-config --exists vulkan 2>/dev/null && [ -f /usr/include/vulkan/utility/vk_format_utils.h ]; then
     WLR_RENDERERS="gles2,vulkan"
