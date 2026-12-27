@@ -56,7 +56,7 @@ RUN (id -u user >/dev/null 2>&1 || useradd -m -u 1001 -s /bin/bash user) && \
     mkdir -p /home/user/.config/xdg-desktop-portal /etc/security/limits.d /etc/X11 /etc/dnsmasq.d /var/lib/tailscale /run/tailscale && \
     printf '[preferred]\ndefault=gtk\n' > /home/user/.config/xdg-desktop-portal/portals.conf && \
     printf 'user soft nofile 524288\nuser hard nofile 1048576\n' > /etc/security/limits.d/99-cloudpc.conf && \
-    echo 'MODE="1080p"' > /etc/X11/res-21.conf
+    echo 'MODE="4k"' > /etc/X11/res-21.conf
 
 # 3. Ferramentas: rclone, Ludusavi v0.31.0, Tailscale, MangoHud v0.8.4
 RUN curl -fsSL https://downloads.rclone.org/rclone-current-linux-amd64.zip -o /tmp/rclone.zip && \
@@ -120,11 +120,14 @@ RUN mkdir -p /home/user/.local/share/Steam/compatibilitytools.d /home/user/.stea
     chmod 0755 /usr/local/bin/xfce4-popup-shopno-menu && \
     touch /home/user/.steam/debian-installation/.cef-enable-remote-debugging
 
-# 7. Compilar shims NVENC (0x201/0x214/0x215) e libXrandr.so.2 dinamico (1080p/4k)
+# 7. Compilar shims NVENC (0x201/0x214/0x215), glFlush->glFinish (wlroots/Xwayland) e libXrandr.so.2 dinamico (1080p/4k)
 COPY shims/nvenc_container_fix.c /usr/local/lib/nvenc_container_fix.c
+COPY shims/wlroots_glfinish_shim.c /usr/local/lib/wlroots_glfinish_shim.c
 COPY shims/xrandr_shim.c /usr/local/lib/sunshine_libs/xrandr_shim.c
 RUN mkdir -p /usr/local/lib/sunshine_libs /usr/local/src/moonlight-gamepad && \
     gcc -shared -fPIC -O2 -pthread /usr/local/lib/nvenc_container_fix.c -o /usr/local/lib/nvenc_container_fix.so -ldl && \
+    gcc -shared -fPIC -O2 -pthread /usr/local/lib/wlroots_glfinish_shim.c -o /usr/local/lib/wlroots_glfinish_shim.so -ldl && \
+    chmod 0755 /usr/local/lib/wlroots_glfinish_shim.so && \
     gcc -shared -fPIC -O2 /usr/local/lib/sunshine_libs/xrandr_shim.c -o /usr/local/lib/sunshine_libs/libXrandr.so.2 -ldl -lX11 -pthread && \
     ln -sf /usr/local/lib/sunshine_libs/libXrandr.so.2 /usr/local/lib/sunshine_libs/libXrandr.so
 

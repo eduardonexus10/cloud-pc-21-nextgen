@@ -2,7 +2,7 @@
 # start-labwc-wayland.sh — Sobe compositor Wayland headless labwc na GPU NVIDIA (Zero-Copy DMA-BUF)
 set -euo pipefail
 
-MODE="1080p"
+MODE="4k"
 if [ -f /etc/X11/res-21.conf ]; then
   # shellcheck disable=SC1091
   . /etc/X11/res-21.conf || true
@@ -59,6 +59,11 @@ rm -f /run/user/1001/wayland-0 /run/user/1001/wayland-0.lock
 
 cd /home/user 2>/dev/null || true
 
+WLR_GLFINISH_PRELOAD=""
+if [ -f /usr/local/lib/wlroots_glfinish_shim.so ]; then
+  WLR_GLFINISH_PRELOAD="/usr/local/lib/wlroots_glfinish_shim.so"
+fi
+
 exec runuser -u user -- env -i \
   HOME=/home/user \
   USER=user \
@@ -86,4 +91,5 @@ exec runuser -u user -- env -i \
   GDK_SCALE=2 \
   GDK_DPI_SCALE=1.25 \
   QT_SCALE_FACTOR=2.5 \
+  ${WLR_GLFINISH_PRELOAD:+LD_PRELOAD=$WLR_GLFINISH_PRELOAD} \
   /usr/bin/labwc

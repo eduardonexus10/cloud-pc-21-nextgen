@@ -18,12 +18,15 @@ chown -R "${USER_NAME}:root" "$PW_CONF_DIR" "$RUNTIME_DIR" 2>/dev/null || true
 # Sunshine sem file capabilities (permite LD_PRELOAD e LD_LIBRARY_PATH em container)
 [ -x /usr/bin/sunshine ] && setcap -r /usr/bin/sunshine 2>/dev/null || true
 
-# Garantir chaves de audio/gamepad no sunshine.conf se existir
+# Garantir chaves de audio/gamepad/NVENC/backend no sunshine.conf se existir
+BACKEND_CFG="x11"
+[ -f /etc/cloudpc-backend.conf ] && . /etc/cloudpc-backend.conf || true
+BACKEND_CFG="${CLOUDPC_BACKEND:-$BACKEND_CFG}"
 SUN_CONF="/home/${USER_NAME}/.config/sunshine/sunshine.conf"
 if [ -f "$SUN_CONF" ]; then
-  python3 - "$SUN_CONF" <<'PY'
+  python3 - "$SUN_CONF" "$BACKEND_CFG" <<'PY'
 import sys
-p = sys.argv[1]
+p, backend = sys.argv[1], sys.argv[2]
 lines = open(p).read().splitlines()
 kv, order = {}, []
 for l in lines:
@@ -34,13 +37,22 @@ for l in lines:
     if k not in kv:
         order.append(k)
     kv[k] = v
-for k, v in {
+updates = {
     "audio_sink": "sink-sunshine-stereo",
     "gamepad": "x360",
     "fec_percentage": "20",
     "key_repeat_delay": "600",
     "key_repeat_frequency": "20",
-}.items():
+    "nvenc_preset": "4",
+    "nvenc_spatial_aq": "enabled",
+    "nvenc_twopass": "quarter_res",
+    "nvenc_latency_over_power": "enabled",
+    "nvenc_vbv_increase": "10",
+}
+if backend == "wayland":
+    updates["capture"] = "wlr"
+    updates["output_name"] = "HEADLESS-1"
+for k, v in updates.items():
     if k not in kv:
         order.append(k)
     kv[k] = v
@@ -101,14 +113,21 @@ if run_pw pactl info >/dev/null 2>&1; then
   run_pw pactl set-default-sink sink-sunshine-stereo >/dev/null 2>&1 || true
   run_pw pactl set-sink-mute sink-sunshine-stereo 0 >/dev/null 2>&1 || true
   run_pw pactl set-sink-volume sink-sunshine-stereo 200% >/dev/null 2>&1 || true
+  run_pw pactl set-sink-mute mic_bridge_sink 0 >/dev/null 2>&1 || true
+  run_pw pactl set-sink-volume mic_bridge_sink 100% >/dev/null 2>&1 || true
   run_pw pactl set-default-source mic_notebook_eduardo >/dev/null 2>&1 || true
+  run_pw pactl set-source-mute mic_notebook_eduardo 0 >/dev/null 2>&1 || true
   run_pw pactl set-source-volume mic_notebook_eduardo 100% >/dev/null 2>&1 || true
 fi
 
-# Sobe mic-bridge-vm.py se porta 47995 nao estiver ouvindo
-if [ -x /usr/local/bin/mic-bridge-vm.py ] && ! ss -tln 2>/dev/null | grep -q ':47995 '; then
-  runuser -u "$USER_NAME" -- setsid env XDG_RUNTIME_DIR="$RUNTIME_DIR" PULSE_SERVER="$PULSE_ADDR" \
-    /usr/bin/python3 /usr/local/bin/mic-bridge-vm.py >/tmp/mic-bridge-vm.log 2>&1 </dev/null &
+# Sobe mic-bridge-vm.py se processo nao existir ou porta 47995 nao estiver ouvindo
+if [ -x /usr/local/bin/mic-bridge-vm.py ]; then
+  if ! pgrep -f '/usr/local/bin/mic-bridge-vm.py' >/dev/null 2>&1 || ! ss -tln 2>/dev/null | grep -q ':47995 '; then
+    pkill -f '/usr/local/bin/mic-bridge-vm.py' 2>/dev/null || true
+    sleep 0.3
+    runuser -u "$USER_NAME" -- setsid env XDG_RUNTIME_DIR="$RUNTIME_DIR" PULSE_SERVER="$PULSE_ADDR" \
+      /usr/bin/python3 /usr/local/bin/mic-bridge-vm.py >/tmp/mic-bridge-vm.log 2>&1 </dev/null &
+  fi
 fi
 
 # Injeta bloco idempotente MOONLIGHT_GAMEPAD_V2 em todos os launchers de Steam/Proton/jogos

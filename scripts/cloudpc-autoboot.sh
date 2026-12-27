@@ -155,9 +155,9 @@ encoder = nvenc
 capture = ${SUN_CAP}
 hevc_mode = 2
 av1_mode = 2
-nvenc_preset = 1
+nvenc_preset = 4
 nvenc_twopass = quarter_res
-nvenc_spatial_aq = disabled
+nvenc_spatial_aq = enabled
 nvenc_latency_over_power = enabled
 nvenc_vbv_increase = 10
 nvenc_split_encode = driver_decides
@@ -233,7 +233,7 @@ fi
 sleep 2
 [ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh 9>&- || true
 
-if [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+if [ "$BACKEND" != "wayland" ] && [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
   WP="/home/user/Pictures/Wallpapers/win11-bloom-dark.jpg"
   REAL_DBUS="$(resolve_real_dbus)"
   if [ -n "$REAL_DBUS" ]; then
