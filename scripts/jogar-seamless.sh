@@ -26,13 +26,17 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
-# Elden Ring - Seamless Co-op na tela :21 (Auto-curavel + Steam limpa Spacewar 480 + GE-Proton11-19 + MangoHud)
-export DISPLAY=:21
+# Elden Ring - Seamless Co-op (Wayland Zero-Copy ou X11 :21 + Steam limpa Spacewar 480 + GE-Proton11-19 + CCD 0)
 export XDG_RUNTIME_DIR=/run/user/1001
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket"
 export PULSE_SERVER=unix:/run/user/1001/pulse/native
 export LANG=pt_BR.UTF-8
 export LANGUAGE=pt_BR:pt:en
+if [ -f /run/user/1001/wayland-session.env ]; then
+    # shellcheck disable=SC1091
+    . /run/user/1001/wayland-session.env || true
+fi
+export DISPLAY="${DISPLAY:-:21}"
 
 GAME_DIR="/home/user/.steam/debian-installation/steamapps/common/ELDEN RING/Game"
 KIT_DIR="/home/user/.local/share/eldenring-coop-kit"
@@ -170,13 +174,16 @@ for p in $(pgrep -x steamwebhelper 2>/dev/null); do
     ionice -c 3 -p "$p" >/dev/null 2>&1 || true
 done
 
-# 4. Aceleracao 3D total na GPU NVIDIA + MangoHud
+# 4. Aceleracao 3D total na GPU NVIDIA (MangoHud apenas sob demanda via MANGOHUD=1)
 export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
 export VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json
 export __NV_PRIME_RENDER_OFFLOAD=1
 export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export __GL_SYNC_TO_VBLANK=0
-export MANGOHUD=1
+export MANGOHUD="${MANGOHUD:-0}"
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${ELDENRING_WAYLAND:-1}" = "1" ]; then
+    export PROTON_ENABLE_WAYLAND=1
+fi
 
 # 5. Caches de shader para evitar engasgos
 export __GL_SHADER_DISK_CACHE=1
@@ -207,4 +214,10 @@ export STEAM_COMPAT_CLIENT_INSTALL_PATH="$HOME/.steam/debian-installation"
 export STEAM_COMPAT_DATA_PATH="$HOME/.steam/debian-installation/steamapps/compatdata/1245620"
 export WINEDLLOVERRIDES="OnlineFix64=n,b"
 
-exec "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe
+# Fixar jogo no CCD 0 mais rapido em CPUs Ryzen dual-CCD (ex.: 7950X: threads 0-7,16-23)
+CPU_NPROC="$(nproc 2>/dev/null || echo 1)"
+if command -v taskset >/dev/null 2>&1 && [ "$CPU_NPROC" -eq 32 ]; then
+    exec taskset -c 0-7,16-23 "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe
+else
+    exec "$PROTON" run ./modengine2_launcher.exe -t er -c ./config_eldenring.toml -p ./eldenring.exe
+fi

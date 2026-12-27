@@ -1,12 +1,15 @@
 #!/bin/bash
+[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
 export DISPLAY="${DISPLAY:-:21}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
 fi
-export XDG_CURRENT_DESKTOP=XFCE
-export XDG_SESSION_DESKTOP=xfce
-export DESKTOP_SESSION=xfce
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  export XDG_CURRENT_DESKTOP=XFCE
+  export XDG_SESSION_DESKTOP=xfce
+  export DESKTOP_SESSION=xfce
+fi
 unset KDE_FULL_SESSION KDE_SESSION_VERSION KDE_APPLICATIONS_AS_SCOPE
 
 export PULSE_SERVER="${PULSE_SERVER:-unix:$XDG_RUNTIME_DIR/pulse/native}"

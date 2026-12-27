@@ -90,28 +90,47 @@ for svc in caddy coturn guacd instance_portal jupyter kde pyworker selkies synct
   supervisorctl stop "$svc" >/dev/null 2>&1 || true
 done
 
+BACKEND="x11"
+[ -f /etc/cloudpc-backend.conf ] && . /etc/cloudpc-backend.conf || true
+BACKEND="${CLOUDPC_BACKEND:-$BACKEND}"
+
 supervisorctl reread >/dev/null 2>&1 || true
 supervisorctl update >/dev/null 2>&1 || true
-for svc in cron dbus-system dbus-session dnsmasq tailscaled x-server-21 xhost-21 xfce-21 xfce-21-watchdog pipewire pipewire-pulse wireplumber; do
-  supervisorctl start "$svc" >/dev/null 2>&1 || true
-done
-
-# Aguardar Xorg :21 e PipeWire
-for _ in $(seq 1 15); do
-  DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1 && break
-  sleep 1
-done
+if [ "$BACKEND" = "wayland" ]; then
+  chmod 666 /dev/dri/card* /dev/dri/renderD* 2>/dev/null || true
+  supervisorctl stop x-server-21 xhost-21 xfce-21 xfce-21-watchdog >/dev/null 2>&1 || true
+  for svc in cron dbus-system dbus-session dnsmasq tailscaled labwc-21 pipewire pipewire-pulse wireplumber; do
+    supervisorctl start "$svc" >/dev/null 2>&1 || true
+  done
+  for _ in $(seq 1 20); do
+    [ -S /run/user/1001/wayland-0 ] && break
+    sleep 1
+  done
+  [ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
+else
+  supervisorctl stop labwc-21 >/dev/null 2>&1 || true
+  for svc in cron dbus-system dbus-session dnsmasq tailscaled x-server-21 xhost-21 xfce-21 xfce-21-watchdog pipewire pipewire-pulse wireplumber; do
+    supervisorctl start "$svc" >/dev/null 2>&1 || true
+  done
+  # Aguardar Xorg :21
+  for _ in $(seq 1 15); do
+    DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1 && break
+    sleep 1
+  done
+fi
 for _ in $(seq 1 15); do
   runuser -u user -- env XDG_RUNTIME_DIR=/run/user/1001 PULSE_SERVER=unix:/run/user/1001/pulse/native pactl info >/dev/null 2>&1 && break
   sleep 1
 done
 
-# Blindar Workspace unica 0 no XFCE
-DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -s 0 2>/dev/null || true
-DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -n 1 2>/dev/null || true
-DISPLAY=:21 xset s off -dpms s noblank 2>/dev/null || true
-runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 2>/dev/null || true
-runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
+# Blindar Workspace unica 0 no XFCE (apenas backend X11)
+if [ "$BACKEND" != "wayland" ]; then
+  DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -s 0 2>/dev/null || true
+  DISPLAY=:21 XAUTHORITY=/dev/null wmctrl -n 1 2>/dev/null || true
+  DISPLAY=:21 xset s off -dpms s noblank 2>/dev/null || true
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/workspace_count -n -t int -s 1 2>/dev/null || true
+  runuser -u user -- env DISPLAY=:21 XAUTHORITY=/dev/null DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" timeout 5 xfconf-query -c xfwm4 -p /general/scroll_workspaces -n -t bool -s false 2>/dev/null || true
+fi
 
 # Audio 480/48000 + Microfone anti-eco + 8BitDo em todos os launchers
 [ -x /usr/local/bin/garantir-audio-e-controle.sh ] && /usr/local/bin/garantir-audio-e-controle.sh 9>&- || true
@@ -129,9 +148,11 @@ fi
 
 # Config padrao do Sunshine caso cofre pessoal ainda nao tenha sido enviado
 if [ ! -f /home/user/.config/sunshine/sunshine.conf ]; then
-  cat > /home/user/.config/sunshine/sunshine.conf <<'SCONF'
+  SUN_CAP="x11"
+  [ "$BACKEND" = "wayland" ] && SUN_CAP="wlr"
+  cat > /home/user/.config/sunshine/sunshine.conf <<SCONF
 encoder = nvenc
-capture = x11
+capture = ${SUN_CAP}
 hevc_mode = 2
 av1_mode = 2
 nvenc_preset = 1
@@ -147,6 +168,7 @@ audio_sink = sink-sunshine-stereo
 gamepad = x360
 origin_web_ui_allowed = wan
 SCONF
+  [ "$BACKEND" = "wayland" ] && echo "output_name = HEADLESS-1" >> /home/user/.config/sunshine/sunshine.conf
   chown user:root /home/user/.config/sunshine/sunshine.conf
 fi
 
@@ -158,9 +180,9 @@ if [ -f /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg ] && [ -S /run/user/
   runuser -u user -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1001/dbus/session_bus_socket" gsettings set org.gnome.desktop.background picture-uri-dark "$WP_URI" 2>/dev/null || true
 fi
 
-# Subir Sunshine via setsid apenas apos DISPLAY=:21 responder
+# Subir Sunshine via setsid apenas apos display (Wayland ou Xorg :21) responder
 if ! pgrep -x sunshine >/dev/null 2>&1; then
-  if DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+  if { [ "$BACKEND" = "wayland" ] && [ -S /run/user/1001/wayland-0 ]; } || DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
     [ -x /home/user/religar-sunshine.sh ] && /home/user/religar-sunshine.sh 9>&- || true
   fi
 fi
@@ -234,13 +256,21 @@ if [ "${SKIP_STEAM_START:-0}" != "1" ] && \
    [ -s /home/user/.steam/debian-installation/local.vdf ] && \
    [ -s /home/user/.steam/debian-installation/config/loginusers.vdf ] && \
    [ -x /home/user/launch-steam-21.sh ] && \
-   DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; then
+   { { [ "$BACKEND" = "wayland" ] && [ -S /run/user/1001/wayland-0 ]; } || DISPLAY=:21 XAUTHORITY=/dev/null xset q >/dev/null 2>&1; }; then
   if ! pgrep -u user -f '/(steamrt64|ubuntu12_32)/steam([[:space:]]|$)' >/dev/null 2>&1; then
     : > /home/user/steam.log
     chown user:root /home/user/steam.log 2>/dev/null || true
+    STEAM_WLD=""
+    STEAM_DISP=":21"
+    if [ "$BACKEND" = "wayland" ]; then
+      STEAM_WLD="wayland-0"
+      [ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
+      STEAM_DISP="${DISPLAY:-:0}"
+    fi
     nohup runuser -u user -- setsid env \
       HOME=/home/user USER=user LOGNAME=user \
-      DISPLAY=:21 XAUTHORITY=/dev/null \
+      WAYLAND_DISPLAY="$STEAM_WLD" \
+      DISPLAY="$STEAM_DISP" XAUTHORITY=/dev/null \
       XDG_RUNTIME_DIR=/run/user/1001 \
       DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/dbus/session_bus_socket \
       PULSE_SERVER=unix:/run/user/1001/pulse/native \

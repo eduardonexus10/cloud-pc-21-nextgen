@@ -23,17 +23,20 @@ if [ -f /usr/local/lib/virtual_gamepad_evdev.so ]; then
 fi
 # <<< MOONLIGHT_GAMEPAD_V2 <<<
 
+[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
 export SDL_VIDEO_X11_XRANDR=0 SDL_VIDEO_X11_XINERAMA=0 SDL_VIDEO_X11_XVIDMODE=0
-export DISPLAY=:21 LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt:en
+export DISPLAY="${DISPLAY:-:21}" LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt:en
 export XAUTHORITY=/dev/null
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "$XDG_RUNTIME_DIR/dbus/session_bus_socket" ]; then
     export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/dbus/session_bus_socket"
 fi
 export PULSE_SERVER="unix:${XDG_RUNTIME_DIR}/pulse/native"
-export XDG_CURRENT_DESKTOP=XFCE
-export XDG_SESSION_DESKTOP=xfce
-export DESKTOP_SESSION=xfce
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    export XDG_CURRENT_DESKTOP=XFCE
+    export XDG_SESSION_DESKTOP=xfce
+    export DESKTOP_SESSION=xfce
+fi
 unset KDE_FULL_SESSION KDE_SESSION_VERSION KDE_APPLICATIONS_AS_SCOPE GTK_IM_MODULE QT_IM_MODULE XMODIFIERS XIM
 [ -f "$HOME/.config/win11-scale.conf" ] && . "$HOME/.config/win11-scale.conf"
 export STEAM_FORCE_DESKTOPUI_SCALING="${STEAM_SCALE:-1.25}"

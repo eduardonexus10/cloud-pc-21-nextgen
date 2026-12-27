@@ -1,0 +1,38 @@
+#!/bin/sh
+# Autostart do labwc Win11 Wayland (100% POSIX dash-safe: labwc invoca via /bin/sh)
+WP="/home/user/Pictures/Wallpapers/win11-bloom-dark.jpg"
+if [ -f "$WP" ]; then
+  swaybg -i "$WP" -m fill >/dev/null 2>&1 &
+fi
+
+# Gravar WAYLAND_DISPLAY e DISPLAY (XWayland) para scripts, Steam, Discord, Chrome e Antigravity
+ENV_FILE="${XDG_RUNTIME_DIR:-/run/user/1001}/wayland-session.env"
+{
+  printf 'export WAYLAND_DISPLAY="%s"\n' "${WAYLAND_DISPLAY:-wayland-0}"
+  printf 'export XDG_RUNTIME_DIR="%s"\n' "${XDG_RUNTIME_DIR:-/run/user/1001}"
+  printf 'export XDG_SESSION_TYPE="wayland"\n'
+  if [ -n "${DISPLAY:-}" ]; then
+    printf 'export DISPLAY="%s"\n' "${DISPLAY}"
+  fi
+  printf 'export PULSE_SERVER="unix:%s/pulse/native"\n' "${XDG_RUNTIME_DIR:-/run/user/1001}"
+  printf 'export DBUS_SESSION_BUS_ADDRESS="unix:path=%s/dbus/session_bus_socket"\n' "${XDG_RUNTIME_DIR:-/run/user/1001}"
+} > "$ENV_FILE"
+
+# Ponte de compatibilidade /tmp/.X11-unix/X21 -> XWayland quando Xorg :21 nao estiver ativo
+if [ -n "${DISPLAY:-}" ] && ! pgrep -f 'Xorg :21' >/dev/null 2>&1; then
+  XNUM="${DISPLAY#:}"
+  XNUM="${XNUM%%.*}"
+  case "$XNUM" in
+    ''|*[!0-9]*|21) ;;
+    *)
+      if [ -S "/tmp/.X11-unix/X${XNUM}" ] && [ ! -e /tmp/.X11-unix/X21 ]; then
+        ln -sfn "/tmp/.X11-unix/X${XNUM}" /tmp/.X11-unix/X21 2>/dev/null || true
+      fi
+      ;;
+  esac
+  if command -v xhost >/dev/null 2>&1; then
+    DISPLAY="$DISPLAY" xhost +local: >/dev/null 2>&1 || true
+  fi
+fi
+
+waybar -c /home/user/.config/waybar/config -s /home/user/.config/waybar/style.css >/home/user/waybar.log 2>&1 &

@@ -1,0 +1,75 @@
+{
+  "layer": "top",
+  "position": "bottom",
+  "height": 46,
+  "spacing": 4,
+  "modules-left": [],
+  "modules-center": ["custom/start", "custom/elden", "custom/steam", "custom/chrome", "custom/discord", "custom/agy", "custom/files", "custom/term", "wlr/taskbar"],
+  "modules-right": ["custom/res", "pulseaudio", "clock"],
+
+  "custom/start": {
+    "format": "⊞",
+    "tooltip": true,
+    "tooltip-format": "Iniciar (Super)",
+    "on-click": "fuzzel"
+  },
+  "custom/elden": {
+    "format": "Elden Co-op",
+    "tooltip-format": "Elden Ring (Seamless Co-op)",
+    "on-click": "/home/user/jogar-seamless.sh"
+  },
+  "custom/steam": {
+    "format": "Steam",
+    "tooltip-format": "Steam",
+    "on-click": "/home/user/launch-steam-21.sh"
+  },
+  "custom/chrome": {
+    "format": "Chrome",
+    "tooltip-format": "Google Chrome",
+    "on-click": "/usr/local/bin/chrome-fix"
+  },
+  "custom/discord": {
+    "format": "Discord",
+    "tooltip-format": "Discord",
+    "on-click": "/usr/local/bin/discord-fix"
+  },
+  "custom/agy": {
+    "format": "Antigravity",
+    "tooltip-format": "Google Antigravity",
+    "on-click": "/home/user/Applications/Antigravity-x64/antigravity --no-sandbox --password-store=basic --disable-dev-shm-usage --num-raster-threads=1"
+  },
+  "custom/files": {
+    "format": "Arquivos",
+    "tooltip-format": "Arquivos (Nemo)",
+    "on-click": "nemo"
+  },
+  "custom/term": {
+    "format": "Terminal",
+    "tooltip-format": "Terminal",
+    "on-click": "xfce4-terminal"
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 24,
+    "tooltip-format": "{title}",
+    "on-click": "activate",
+    "on-click-middle": "close"
+  },
+  "custom/res": {
+    "exec": "wlr-randr 2>/dev/null | awk '/current/{print $1}' | head -n1",
+    "interval": 5,
+    "format": "{}",
+    "tooltip-format": "Alternar 1080p / 4K",
+    "on-click": "/usr/local/bin/sunshine-wlr-prep.sh toggle"
+  },
+  "pulseaudio": {
+    "format": "Vol {volume}%",
+    "format-muted": "Mudo",
+    "on-click": "pavucontrol",
+    "scroll-step": 5
+  },
+  "clock": {
+    "format": "{:%H:%M\n%d/%m/%Y}",
+    "tooltip-format": "{:%A, %d de %B de %Y}"
+  }
+}

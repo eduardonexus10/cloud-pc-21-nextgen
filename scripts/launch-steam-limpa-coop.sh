@@ -44,7 +44,8 @@ if ! pgrep -u "$(id -u)" -x steam >/dev/null 2>&1; then
 fi
 
 unset LD_AUDIT SLSM_STEAM_BIN GTK_IM_MODULE QT_IM_MODULE XMODIFIERS XIM
-export DISPLAY=:21
+[ -f /run/user/1001/wayland-session.env ] && . /run/user/1001/wayland-session.env || true
+export DISPLAY="${DISPLAY:-:21}"
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games"
 export LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt:en
 

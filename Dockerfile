@@ -29,6 +29,8 @@ RUN printf 'Acquire::ForceIPv4 "true";\nAcquire::http::Timeout "15";\nAcquire::h
       pipewire pipewire-audio-client-libraries wireplumber libspa-0.2-modules pulseaudio-utils \
       vulkan-tools libvulkan1 libvulkan1:i386 libgl1 libgl1:i386 mesa-utils libxnvctrl0 vkbasalt gamemode \
       libcap2-bin iproute2 \
+      labwc wlr-randr waybar swaybg xwayland grim fuzzel \
+      libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev \
     && locale-gen pt_BR.UTF-8 en_US.UTF-8 \
     && update-locale LANG=pt_BR.UTF-8 LANGUAGE=pt_BR:pt LC_ALL=pt_BR.UTF-8 \
     && ln -snf /usr/share/zoneinfo/America/Sao_Paulo /etc/localtime \
@@ -200,11 +202,17 @@ RUN rm -rf /tmp/Antigravity.tar.gz /tmp/agy-stage /home/user/Applications/Antigr
     chmod 0755 /home/user/Applications/Antigravity-x64/antigravity && \
     chown -Rh user:root /home/user/Applications
 
-# 9. Compilar shims 8BitDo userspace v2 (uinput_xtest_shim.so + virtual_gamepad_evdev.so) direto no build
+# 9. Compilar shims 8BitDo userspace v2 (X11 uinput_xtest_shim.so + Wayland uinput_wlr_shim.so + virtual_gamepad_evdev.so)
 COPY shims/moonlight-gamepad/ /usr/local/src/moonlight-gamepad/
-RUN gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst && \
+RUN wayland-scanner client-header /usr/local/src/moonlight-gamepad/protocols/wlr-virtual-pointer-unstable-v1.xml /tmp/wlr-virtual-pointer-unstable-v1-client-protocol.h && \
+    wayland-scanner private-code /usr/local/src/moonlight-gamepad/protocols/wlr-virtual-pointer-unstable-v1.xml /tmp/wlr-virtual-pointer-unstable-v1-protocol.c && \
+    wayland-scanner client-header /usr/local/src/moonlight-gamepad/protocols/virtual-keyboard-unstable-v1.xml /tmp/virtual-keyboard-unstable-v1-client-protocol.h && \
+    wayland-scanner private-code /usr/local/src/moonlight-gamepad/protocols/virtual-keyboard-unstable-v1.xml /tmp/virtual-keyboard-unstable-v1-protocol.c && \
+    gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/uinput_xtest_shim_v2.c -o /usr/local/lib/uinput_xtest_shim.so -ldl -lX11 -lXtst && \
+    gcc -shared -fPIC -O2 -pthread -I/tmp /usr/local/src/moonlight-gamepad/uinput_wlr_shim.c /tmp/wlr-virtual-pointer-unstable-v1-protocol.c /tmp/virtual-keyboard-unstable-v1-protocol.c $(pkg-config --cflags --libs wayland-client xkbcommon) -ldl -o /usr/local/lib/uinput_wlr_shim.so && \
     gcc -shared -fPIC -O2 -pthread /usr/local/src/moonlight-gamepad/virtual_gamepad_evdev.c -o /usr/local/lib/virtual_gamepad_evdev.so -ldl && \
-    chmod 0755 /usr/local/lib/uinput_xtest_shim.so /usr/local/lib/virtual_gamepad_evdev.so
+    rm -f /tmp/wlr-virtual-pointer-unstable-v1-* /tmp/virtual-keyboard-unstable-v1-* && \
+    chmod 0755 /usr/local/lib/uinput_xtest_shim.so /usr/local/lib/uinput_wlr_shim.so /usr/local/lib/virtual_gamepad_evdev.so
 
 # 10. Camada leve final (assets + scripts + supervisor + crons) — edicoes aqui rebuildam em ~1-2 min com Buildx cache!
 COPY assets/win11-bloom-dark.jpg /home/user/Pictures/Wallpapers/win11-bloom-dark.jpg
@@ -213,7 +221,11 @@ COPY assets/win11-taskbar-pill-active.svg /home/user/.local/share/icons/win11-ta
 COPY assets/win11-taskbar-pill-open.svg /home/user/.local/share/icons/win11-taskbar-pill-open.svg
 COPY assets/docklike-4.rc /home/user/.config/xfce4/panel/docklike-4.rc
 COPY assets/xfce-perchannel-xml/ /home/user/.config/xfce4/xfconf/xfce-perchannel-xml/
+COPY assets/labwc/ /home/user/.config/labwc/
+COPY assets/waybar/ /home/user/.config/waybar/
 COPY scripts/start-xorg-21.sh /usr/local/bin/start-xorg-21.sh
+COPY scripts/start-labwc-wayland.sh /usr/local/bin/start-labwc-wayland.sh
+COPY scripts/sunshine-wlr-prep.sh /usr/local/bin/sunshine-wlr-prep.sh
 COPY scripts/start-xfce-21.sh /usr/local/bin/start-xfce-21.sh
 COPY scripts/xfce-21-watchdog.sh /usr/local/bin/xfce-21-watchdog.sh
 COPY scripts/fix-luatools-hosts.sh /usr/local/bin/fix-luatools-hosts.sh
@@ -235,6 +247,7 @@ COPY scripts/steamrt-bypass-entry /home/user/.local/share/steamrt-bypass/_v2-ent
 COPY supervisor/xfce-21.conf /etc/supervisor/conf.d/xfce-21.conf
 COPY supervisor/xhost-21.conf /etc/supervisor/conf.d/xhost-21.conf
 COPY supervisor/xfce-21-watchdog.conf /etc/supervisor/conf.d/xfce-21-watchdog.conf
+COPY supervisor/labwc-21.conf /etc/supervisor/conf.d/labwc-21.conf
 COPY entrypoint-cloud21.sh /usr/local/bin/entrypoint-cloud21.sh
 COPY sync-saves-imortais.sh /usr/local/bin/sync-saves-imortais.sh
 
@@ -254,7 +267,8 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
     printf '*/5 * * * * root /usr/local/bin/fix-luatools-hosts.sh >/dev/null 2>&1\n' > /etc/cron.d/fix-luatools-hosts && \
     printf '@reboot root /usr/local/bin/garantir-audio-e-controle.sh >/dev/null 2>&1\n' > /etc/cron.d/garantir-audio-e-controle && \
     chmod 644 /etc/cron.d/sunshine-watchdog /etc/cron.d/fix-luatools-hosts /etc/cron.d/garantir-audio-e-controle && \
-    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
+    printf 'CLOUDPC_BACKEND=wayland\n' > /etc/cloudpc-backend.conf && \
+    chmod 0755 /usr/local/bin/start-xorg-21.sh /usr/local/bin/start-labwc-wayland.sh /usr/local/bin/sunshine-wlr-prep.sh /home/user/.config/labwc/autostart /usr/local/bin/start-xfce-21.sh /usr/local/bin/xfce-21-watchdog.sh \
       /usr/local/bin/fix-luatools-hosts.sh /usr/local/bin/ensure-nvidia-wine-ngx.sh /usr/local/bin/mic-bridge-vm.py \
       /usr/local/bin/garantir-audio-e-controle.sh /usr/local/bin/cloudpc-autoboot.sh /usr/local/bin/sunshine-watchdog.sh \
       /usr/local/bin/chrome-fix /usr/local/bin/discord-fix /usr/local/bin/steam-eldenring-coop-wrap \
@@ -262,8 +276,8 @@ RUN ln -sf /usr/local/bin/chrome-fix /usr/local/bin/google-chrome && \
       /root/onstart.sh /home/user/religar-sunshine.sh /home/user/launch-steam-21.sh \
       /home/user/launch-steam-limpa-coop.sh /home/user/jogar-seamless.sh /home/user/jogar-eldenring.sh /home/user/voltar-steam-slssteam.sh \
       /home/user/.local/share/steamrt-bypass/_v2-entry-point && \
-    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/Pictures/Wallpapers /home/user/.local/share/icons && \
-    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4 /home/user/*.sh /home/user/.local/share/steamrt-bypass
+    mkdir -p /home/user/.config/xfce4/xfconf/xfce-perchannel-xml /home/user/.config/labwc /home/user/.config/waybar /home/user/Pictures/Wallpapers /home/user/.local/share/icons && \
+    chown -Rh user:root /home/user/Pictures /home/user/.local/share/icons /home/user/.config/xfce4 /home/user/.config/labwc /home/user/.config/waybar /home/user/*.sh /home/user/.local/share/steamrt-bypass
 
 EXPOSE 22/tcp 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998/udp 47999/udp 48000/udp 41641/udp
 ENTRYPOINT ["/usr/local/bin/entrypoint-cloud21.sh"]
